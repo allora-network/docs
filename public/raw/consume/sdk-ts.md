@@ -222,7 +222,7 @@ enum SignatureFormat {
 ```typescript
 interface AlloraAPIClientConfig {
   chainSlug?: ChainSlug;
-  apiKey?: string;
+  apiKey: string;
   baseAPIUrl?: string;
 }
 
