@@ -35,7 +35,7 @@ Allora ships SDKs in Python, TypeScript, and Go. Which one you need depends on w
 | TypeScript | [`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk) | `npm install @alloralabs/allora-sdk` |
 | Go | [`allora-sdk-go`](https://github.com/allora-network/allora-sdk-go) | `go get github.com/allora-network/allora-sdk-go` |
 
-All three use the same free API key from [developer.allora.network](https://developer.allora.network) for Allora API access.
+All three need your own API key for Allora API access. Create one for free at [developer.allora.network](https://developer.allora.network); the same personal key works with every SDK.
 
 ## Which should I use?
 

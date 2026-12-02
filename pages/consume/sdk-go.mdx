@@ -289,7 +289,7 @@ Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` s
 func NewAPIClient(apiKey string, opts ...APIClientOption) *apiClient
 ```
 
-If `apiKey` is empty, a shared default key is used, which may be rate limited — always pass your own key in production. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
+`apiKey` is required: pass your own key from [developer.allora.network](https://developer.allora.network) (free, self-serve), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |

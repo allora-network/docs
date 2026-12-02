@@ -55,7 +55,7 @@ async def main():
         run=run_model,
         topic_id=69,
         network=AlloraNetworkConfig.testnet(),
-        api_key=os.environ.get("ALLORA_API_KEY"),
+        api_key=os.environ["ALLORA_API_KEY"],
     )
     async for result in worker.run():
         if isinstance(result, Exception):
