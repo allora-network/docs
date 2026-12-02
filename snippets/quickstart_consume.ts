@@ -1,9 +1,14 @@
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
 
 async function main() {
+  const apiKey = process.env.ALLORA_API_KEY;
+  if (!apiKey) {
+    throw new Error("ALLORA_API_KEY is required");
+  }
+
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
-    apiKey: process.env.ALLORA_API_KEY,
+    apiKey,
     baseAPIUrl: "https://api.allora.network/v2",
   });
 

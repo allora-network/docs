@@ -45,9 +45,14 @@ import {
   PriceInferenceTimeframe,
 } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -88,9 +93,14 @@ Signature: 0x4c7c574aff854cae2cd89810b48a3427d6c6c0c392a5a86ff71a0a2be9a0714f722
 ```typescript
 import { AlloraAPIClient, ChainSlug, AlloraTopic } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -122,9 +132,14 @@ Any topic ID from `getAllTopics()` works — not just the price prediction topic
 ```typescript
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {

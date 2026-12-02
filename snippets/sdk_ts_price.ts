@@ -5,9 +5,14 @@ import {
   PriceInferenceTimeframe,
 } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
