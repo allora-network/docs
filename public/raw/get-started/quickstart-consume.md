@@ -206,7 +206,10 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	topic, err := client.GetTopic(69)
 	if err != nil {
