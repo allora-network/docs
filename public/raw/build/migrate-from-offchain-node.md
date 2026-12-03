@@ -2,7 +2,7 @@
 title: Migrate from the Offchain Node
 description: Move a worker off the deprecated allora-offchain-node + Model Development Kit stack onto the Allora Python SDK and the Forge Builder Kit.
 persona: ML builder running a legacy offchain-node worker
-verified_against: allora-offchain-node README + config.example.json (dev branch), allora_sdk 1.3.0 (PyPI), allora-forge-builder-kit README (main branch)
+verified_against: allora-offchain-node README + config.example.json (dev branch), allora_sdk 1.7.0 (PyPI), allora-forge-builder-kit README (main branch)
 last_reviewed: 2026-08-03
 ---
 
@@ -25,7 +25,7 @@ Replace an `allora-offchain-node` worker with a Python SDK worker that keeps the
   - `worker[].topicId` for each topic you serve
 - An Allora API key — free at [developer.allora.network](https://developer.allora.network). On testnet, the worker uses it to request ALLO gas from the faucet automatically.
 
-The published SDK release (`allora_sdk` 1.3.0) also covers reputers: `AlloraWorker.reputer(...)` takes a reputer function built from your ground-truth and loss functions via `make_reputer_function(get_ground_truth, loss_fn)`, and `min_stake_uallo` replaces the offchain node's `minStake` — see [Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer). The offchain node also continues to run reputers.
+The published SDK release (`allora_sdk` 1.7.0) also covers reputers: `AlloraWorker.reputer(...)` takes a reputer function built from your ground-truth and loss functions via `make_reputer_function(get_ground_truth, loss_fn)`, and `min_stake_uallo` replaces the offchain node's `minStake` — see [Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer). The offchain node also continues to run reputers.
 
 ## Steps
 
@@ -137,7 +137,7 @@ Then follow the repository's "Zero to deploy" walkthrough: train an example mode
 
 - **Worker prompts `Mnemonic:` on startup** — no wallet was configured and no `.allora_key` file exists yet. Paste your `wallet.addressRestoreMnemonic` to keep your old address, or press Enter to generate a fresh identity.
 - **`RuntimeError: asyncio.run() cannot be called from a running event loop`** — you are in a Jupyter/Colab notebook. Replace `asyncio.run(main())` with `await main()`.
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Your old worker wallet likely still holds ALLO; reuse it via `ALLORA_WALLET_MNEMONIC`, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network).
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited. Your old worker wallet likely still holds ALLO; reuse it via `ALLORA_WALLET_MNEMONIC`, or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
 - **You run a reputer** — migrate it to `AlloraWorker.reputer(...)` ([Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer)), or keep your `reputer` configuration on the offchain node — it still runs reputers.
 - **Builder Kit worker fails to start** — faucet activity is logged, not printed: check `worker_logs/` for the subprocess output (faucet requests, balance checks, on-chain errors).
 

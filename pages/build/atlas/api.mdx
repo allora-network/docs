@@ -3,7 +3,7 @@ title: Atlas API
 description: Reference for the Atlas REST API at forge-data.allora.run — authentication, dataset discovery, row queries with resolutions, bulk download, SSE streaming, and Python access via the Forge Builder Kit.
 persona: ML builder
 verified_against: live Atlas API at forge-data.allora.run — every example executed 2026-07-30; allora-forge-builder-kit 3.0.0 (main @ 8ef3200)
-last_reviewed: 2026-07-30
+last_reviewed: 2026-12-03
 ---
 
 import { Callout } from 'nextra/components'
@@ -16,13 +16,13 @@ Query the [Atlas data platform](/build/atlas/overview) from the command line and
 
 ## Prerequisites
 
-- An Allora API key — self-serve at the [Allora Developer Portal](https://developer.allora.network) (keys are prefixed `UP-`; the same key works for the [Allora API](/consume/api))
+- An Allora API key — self-serve at the [Allora Developer Portal](https://developer.allora.network) (keys are prefixed `forge_sk_`; the same key works for the [Allora API](/consume/api))
 - `curl` for the command-line examples; Python 3.10+ for the [Builder Kit examples](#python-atlasdatamanager)
 
 Export your key once and the examples below work as-is:
 
 ```bash
-export ALLORA_API_KEY="UP-..."
+export ALLORA_API_KEY="forge_sk_..."
 ```
 
 ## Base URL and authentication

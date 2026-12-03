@@ -3,7 +3,7 @@ title: Atlas Data Platform
 description: Atlas is the Allora Forge timeseries data platform — discover datasets, query OHLCV candles at multiple resolutions, and stream live market data for model building.
 persona: ML builder
 verified_against: live Atlas API at forge-data.allora.run (2026-07-30); allora-forge-builder-kit 3.0.0 (main @ 8ef3200)
-last_reviewed: 2026-07-30
+last_reviewed: 2026-12-03
 ---
 
 # Atlas Data Platform
@@ -107,7 +107,7 @@ For live inference you don't need to poll. `GET /api/rows/stream/` holds the con
 
 ## Authentication
 
-Atlas uses the same self-serve API keys as the rest of the Allora platform: sign up at the [Allora Developer Portal](https://developer.allora.network), create a key (prefixed `UP-`), and pass it in the `X-API-Key` header. Any Developer Portal key works — the same key you use for the [Allora API](https://docs.allora.network/consume/api) — and today every key gets the same access to public datasets. The tag system supports restricted tags, so tiered access may be introduced later.
+Atlas uses the same self-serve API keys as the rest of the Allora platform: sign up at the [Allora Developer Portal](https://developer.allora.network), create a key (prefixed `forge_sk_`), and pass it in the `X-API-Key` header. Any Developer Portal key works — the same key you use for the [Allora API](https://docs.allora.network/consume/api) — and today every key gets the same access to public datasets. The tag system supports restricted tags, so tiered access may be introduced later.
 
 ## Next
 

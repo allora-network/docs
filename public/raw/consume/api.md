@@ -2,8 +2,8 @@
 title: "Allora API: How to Query Data of Existing Topics"
 description: The Allora API provides an interface to query real-time on-chain data of the latest inferences made by workers.
 persona: App developer
-verified_against: docs content as of 2026-07-30
-last_reviewed: 2026-07-30
+verified_against: Forge API Gateway (api.developer.allora.network) and Cosmos LCD emissions/v10
+last_reviewed: 2026-12-03
 ---
 
 # Allora API: How to Query Data of Existing Topics
@@ -12,26 +12,76 @@ The **Allora API** provides an interface to query real-time on-chain data of the
 
 ## API Authentication
 
-To access the Allora API, you need to authenticate your requests using an API key.
+To access the Forge API Gateway (`https://api.developer.allora.network`), authenticate requests with a Forge API key.
 
 ### Obtaining an API Key
 
-API keys are self-serve: sign up for a free account at the [Allora Developer Portal](https://developer.allora.network) and create an API key from your dashboard. API keys are prefixed with `UP-`.
+API keys are self-serve: sign up for a free account at the [Allora Developer Portal](https://developer.allora.network) and create an API key from your dashboard. API keys are prefixed with `forge_sk_`.
 
-The same API key works for both the Allora API (`api.allora.network`) and the Atlas data platform (`forge-data.allora.run`).
+The same `forge_sk_` key works for both the Forge API Gateway (`https://api.developer.allora.network`, via `Authorization: Bearer`) and the Atlas data platform (`https://forge-data.allora.run/api`, via `X-API-Key`).
 
 ### Using an API Key
 
-Once you have an API key, you can include it in your API requests using the `x-api-key` header:
+Include your key in gateway requests using the `Authorization: Bearer` header:
 
 ```bash
-curl -X 'GET' \
-  --url 'https://api.allora.network/v2/allora/consumer/<chainId>?allora_topic_id=<topicId>' \
-  -H 'accept: application/json' \
-  -H 'x-api-key: <apiKey>'
+export ALLORA_API_KEY="forge_sk_..."
+
+# List catalog topics for mainnet, testnet, or offchain
+curl -s "https://api.developer.allora.network/testnet/topics" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
+
+# Fetch the latest inference for a topic
+curl -s "https://api.developer.allora.network/testnet/inference/69" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
+
+# Fetch historical inferences (requires a positive account balance)
+curl -s "https://api.developer.allora.network/testnet/historical/inference/69?limit=10" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
 ```
 
-Replace `<apiKey>` with your actual API key, `<chainId>` with a supported chain ID (see the `SignatureFormat` values in the [TypeScript SDK reference](https://docs.allora.network/consume/sdk-ts) for supported values), and `<topicId>` with the topic ID you want to query.
+Replace `testnet` with `mainnet` or `offchain` as needed, and `69` with the topic ID you want to query.
+
+### Forge API Gateway Response (`NetworkInference`)
+
+`GET /{network}/inference/{topic_id}` returns a flat `NetworkInference` JSON object directly at the top level (no `network_inferences` wrapper):
+
+```json
+{
+  "network": "testnet",
+  "topic_id": 69,
+  "combined_value": [{ "label_name": "y", "value": "63336.29812746" }],
+  "naive_value": [{ "label_name": "y", "value": "63310.12000000" }],
+  "label_names": ["y"],
+  "nonce": 1349577,
+  "extra_data": "",
+  "timestamp_ms": 1784025600000,
+  "consensus_time": "2026-07-14T10:40:00Z",
+  "height_tx": 1349578,
+  "inference_block_height": "1349577",
+  "inferer_values": [
+    { "worker": "allo1...", "values": [{ "label_name": "y", "value": "63340.50" }] }
+  ],
+  "forecaster_values": [],
+  "cached_at": "2026-07-14T10:40:45Z",
+  "next_prediction_expected_at": "2026-07-14T10:45:00Z",
+  "is_stale": false,
+  "seconds_late": null,
+  "network_inference": "63336298127460000000000",
+  "network_inference_normalized": "63336.29812746",
+  "token_decimals": 18,
+  "timestamp": 1784025600,
+  "confidence_interval_percentiles": ["..."],
+  "confidence_interval_percentiles_normalized": ["..."],
+  "confidence_interval_values": ["..."],
+  "confidence_interval_values_normalized": ["..."]
+}
+```
+
+Use `network_inference_normalized` for human-readable prices (and `confidence_interval_values_normalized` for normalized confidence bounds); `network_inference` is the raw base-unit integer.
 
 ### API Key Security
 
@@ -46,7 +96,9 @@ const apiKey = process.env.ALLORA_API_KEY;
 
 API requests are subject to rate limiting. If you exceed the rate limit, you will receive a 429 Too Many Requests response. To avoid rate limiting issues, consider implementing retry logic with exponential backoff in your applications.
 
-## API Endpoints
+## Direct Cosmos LCD Endpoints
+
+If you query an Allora chain node's Cosmos REST / LCD interface directly (instead of the Forge API Gateway above), the endpoint returns a nested `network_inferences` envelope:
 
 **Generic**: `https://allora-api.testnet.allora.network/emissions/{version_number}/latest_network_inferences/{topic_id}`
 
@@ -60,7 +112,7 @@ An **outlier-resistant** variant is available for single-label regression topics
 
 **Outlier-resistant**: `https://allora-api.testnet.allora.network/emissions/v10/latest_network_inferences_outlier_resistant/{topic_id}`
 
-Sample Response (single-output regression topic):
+Sample Direct Cosmos REST / LCD Response (single-output regression topic, separate from the flat Forge Gateway HTTP response above):
 
 ```json
 {

@@ -173,7 +173,7 @@ before proceeding.
 
 ### Request from Faucet
 
-Copy your Allora address and request some tokens from the [Allora Testnet Faucet](https://faucet.testnet.allora.network/) to register your worker in the next step successfully.
+Copy your Allora address and request some tokens from the [Allora Testnet Faucet](https://forge.allora.network/faucet) to register your worker in the next step successfully.
 
 ### Deploy the Node
 

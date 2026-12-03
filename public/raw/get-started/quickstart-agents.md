@@ -2,8 +2,8 @@
 title: Agent quickstart
 description: An operating guide for AI coding agents — load the machine-readable docs, apply the guardrails, and submit and consume a live testnet inference without human input.
 persona: AI coding agent
-verified_against: allora_sdk 1.3.0 (PyPI) on allora-testnet-1 (emissions/v10); live api.allora.network v2 responses; allora-forge-builder-kit main (2026-07-22)
-last_reviewed: 2026-08-03
+verified_against: allora_sdk 1.7.0 (PyPI) on allora-testnet-1 (emissions/v10); Forge API Gateway (api.developer.allora.network); @alloralabs/allora-sdk 0.2.0; allora-sdk-go v1.5.0; allora-forge-builder-kit main
+last_reviewed: 2026-12-03
 ---
 
 # Agent quickstart
@@ -82,7 +82,7 @@ each manifest — is on
 - **`ALLORA_API_KEY` — the one human step.** Keys are self-serve for humans:
   your operator signs up at the
   [Allora Developer Portal](https://developer.allora.network) and creates a
-  key from the dashboard (keys are prefixed `UP-`). Have them export it in
+  key from the dashboard (keys are prefixed `forge_sk_`). Have them export it in
   your environment:
 
   ```bash
@@ -186,14 +186,14 @@ API. This is the value consumers integrate — your submission from step 4 is
 one of the inputs the network synthesizes it from.
 
 ```bash
-curl -s "https://api.allora.network/v2/allora/consumer/ethereum-11155111?allora_topic_id=69" \
+curl -s "https://api.developer.allora.network/testnet/inference/69" \
   -H "accept: application/json" \
-  -H "x-api-key: $ALLORA_API_KEY"
+  -H "Authorization: Bearer $ALLORA_API_KEY"
 ```
 
-The one field to extract is `data.inference_data.network_inference_normalized`
-— the aggregated inference in human-readable units. `timestamp` (Unix
-seconds) should be recent; active topics settle every few minutes.
+The one field to extract is `network_inference_normalized` — the aggregated
+inference in human-readable units. `timestamp` (Unix seconds) should be recent
+and `is_stale` should be `false`.
 
 If you are integrating this into an application, use the SDK for the runtime
 you are already in instead of raw HTTP:
@@ -216,13 +216,11 @@ async function main() {
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
     apiKey,
-    baseAPIUrl: "https://api.allora.network/v2",
   });
 
-  const inference = await client.getInferenceByTopicID(69);
-  const data = inference.inference_data;
-  console.log(`Topic ${data.topic_id} network inference: ${data.network_inference_normalized}`);
-  console.log(`Timestamp: ${data.timestamp}`);
+  const inference = await client.getNetworkInference(69);
+  console.log(`Topic ${inference.topic_id} network inference: ${inference.network_inference_normalized}`);
+  console.log(`Timestamp: ${inference.timestamp}`);
 }
 
 main().catch((err) => {
@@ -232,8 +230,7 @@ main().catch((err) => {
 ```
 
 Run with `npx tsx quickstart-consume.ts`. Import from the package root
-(`@alloralabs/allora-sdk`, not `/v2`) and keep `baseAPIUrl` pinned as in the
-snippet.
+(`@alloralabs/allora-sdk`).
 
 **Python** (3.10+, same venv as above):
 
@@ -241,18 +238,17 @@ snippet.
 import asyncio
 import os
 
-from allora_sdk.api_client import AlloraAPIClient, ChainID
+from allora_sdk.api_client import AlloraAPIClient, Network
 
 
 async def main():
-    client = AlloraAPIClient(
-        chain_id=ChainID.TESTNET,
+    async with AlloraAPIClient(
         api_key=os.environ["ALLORA_API_KEY"],
-    )
-    inference = await client.get_inference_by_topic_id(69)
-    data = inference.inference_data
-    print(f"Topic {data.topic_id} network inference: {data.network_inference_normalized}")
-    print(f"Timestamp: {data.timestamp}")
+        network=Network.TESTNET,
+    ) as client:
+        inference = await client.get_network_inference(69)
+        print(f"Topic {inference.topic_id} network inference: {inference.network_inference_normalized}")
+        print(f"Timestamp: {inference.timestamp}")
 
 
 asyncio.run(main())
@@ -270,15 +266,20 @@ go mod init allora-consume && go get github.com/allora-network/allora-sdk-go
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	allora "github.com/allora-network/allora-sdk-go"
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -287,12 +288,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if topic.LatestNetworkInference == nil {
-		log.Fatal("topic has no network inference yet")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	inference, err := client.GetNetworkInference(ctx, 69)
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	fmt.Printf("%s (topic %d)\n", topic.TopicName, topic.TopicID)
-	fmt.Printf("Network inference: %s\n", topic.LatestNetworkInference.CombinedValue)
+	fmt.Printf("%s (topic %d)\n", topic.Metadata, topic.ID)
+	fmt.Printf("Network inference: %s\n", inference.NetworkInferenceNormalized)
 }
 ```
 
@@ -317,7 +323,7 @@ list — your prediction appears as `{"label": "y", "value": "123.45"}`. The
 legacy top-level `value` field reads `"0"` for topics that use labeled
 values; that is not a failed submission.
 
-For the read path, the curl in step 5 returns `"status": true` and a
+For the read path, the curl in step 5 returns `topic_id: 69` and a
 `network_inference_normalized` in the vicinity of the current BTC/USD price.
 
 Report the transaction hash and the fetched inference value back to your
@@ -332,26 +338,27 @@ operator. Do not report `.allora_key` contents or the API key.
   `allora_sdk` release predates the testnet's `emissions/v10` upgrade.
   Upgrade with `pip install --upgrade allora_sdk`; see
   [Networks](https://docs.allora.network/reference/networks) for the currently deployed chain version.
-- **Faucet rate-limited** (`Too many faucet requests`) — the worker process
-  **exits** on this error, so the background job from step 3 is gone. Request
-  funds directly, authenticated with your API key, for the wallet address
-  printed in the worker's startup banner (one request per address — repeats
-  within a short window are themselves rate-limited):
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet enforces
+  per-user, per-address, and per-network quotas (1 payout per 24 hours by
+  default). The worker logs when the next request is allowed and keeps running
+  while waiting out the cooldown. To request funds directly or inspect the
+  address manually, pass your `forge_sk_` key to the Forge faucet endpoint or
+  visit [https://forge.allora.network/faucet](https://forge.allora.network/faucet):
 
   ```bash
   ADDR=$(grep -o 'allo1[0-9a-z]*' worker.log | head -1)
-  curl -s -X POST "https://faucet.testnet.allora.run/api/request" \
-    -H "x-api-key: $ALLORA_API_KEY" \
-    -d "chain=allora-testnet-1" -d "address=$ADDR"
+  curl -s -X POST "https://forge.allora.network/api/v1/faucet/requests" \
+    -H "Authorization: Bearer $ALLORA_API_KEY" \
+    -H "Content-Type: application/json" \
+    -d "{\"address\": \"$ADDR\"}"
   ```
-
-  Then rerun the worker; it reuses the wallet saved in `.allora_key`.
 - **Worker sits idle** (`Our unfulfilled nonces: -`) — the current submission
   window is already fulfilled or closed. Keep the worker running; the step 4
   poll loop covers the wait for the next window.
-- **HTTP 401 from api.allora.network** — `ALLORA_API_KEY` is missing from the
-  environment or not sent in the `x-api-key` header. Go back to
-  Prerequisites; if there is no key, ask the human.
+- **HTTP 401 from api.developer.allora.network** — `ALLORA_API_KEY` is
+  missing from the environment, lacks the `forge_sk_` prefix, or is not sent in
+  the `Authorization: Bearer` header. Go back to Prerequisites; if there is no
+  key, ask the human.
 - **`pip` cannot find a compatible `allora_sdk`** — the interpreter is older
   than Python 3.10. Recreate the venv with a newer interpreter (see
   Prerequisites).

@@ -1,14 +1,19 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"time"
 
 	allora "github.com/allora-network/allora-sdk-go"
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+	)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
 		os.Exit(1)
@@ -20,22 +25,27 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failed to fetch topic:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Topic %d: %s (workers: %d, active: %v)\n",
-		topic.TopicID, topic.TopicName, topic.WorkerCount, topic.IsActive)
-	if topic.LatestNetworkInference != nil {
-		fmt.Printf("Latest network inference: %s\n", topic.LatestNetworkInference.CombinedValue)
-	}
+	fmt.Printf("Topic %d: %s (epoch length: %d, loss: %s)\n",
+		topic.ID, topic.Metadata, topic.EpochLength, topic.LossMethod)
 
-	// Iterate over every topic on the network (pagination is handled for you)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	inference, err := client.GetNetworkInference(ctx, 42)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to fetch inference:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Latest network inference: %s\n", inference.NetworkInferenceNormalized)
+
+	// Iterate over every topic in the network catalog
 	count := 0
-	for t, err := range client.GetTopics() {
+	for _, err := range client.GetTopics() {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "failed to fetch topics:", err)
 			os.Exit(1)
 		}
-		if t.IsActive {
-			count++
-		}
+		count++
 	}
-	fmt.Printf("Active topics: %d\n", count)
+	fmt.Printf("Catalog topics: %d\n", count)
 }

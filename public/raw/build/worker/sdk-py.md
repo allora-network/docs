@@ -2,8 +2,8 @@
 title: Build a Worker with the Python SDK
 description: Build and configure an Allora inference worker with the Python SDK — plug in a real price model, then set up wallets, networks, fee tiers, and error handling.
 persona: ML builder
-verified_against: allora_sdk 1.3.0 (PyPI); allora-forge-builder-kit notebooks
-last_reviewed: 2026-08-03
+verified_against: allora_sdk 1.7.0 (PyPI); allora-forge-builder-kit notebooks
+last_reviewed: 2026-12-03
 ---
 
 # Build a Worker with the Python SDK
@@ -63,7 +63,7 @@ asyncio.run(main())
 Run it:
 
 ```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
+export ALLORA_API_KEY="forge_sk_..."
 python worker.py
 ```
 
@@ -300,13 +300,13 @@ network = AlloraNetworkConfig(
     websocket_url="wss://allora-rpc.testnet.allora.network/websocket",
     fee_denom="uallo",
     fee_minimum_gas_price=10.0,
-    faucet_url="https://faucet.testnet.allora.network",
+    forge_url="https://forge.allora.network",
 )
 ```
 
 - The `url` scheme selects the wire protocol: `grpc+http(s)://` uses gRPC, `rest+http(s)://` uses the Cosmos-LCD REST API.
 - `websocket_url` powers the event subscriptions the worker uses to react to submission windows the moment they open; between events it also polls (`polling_interval`, default 120 seconds).
-- `faucet_url` is only set on the testnet preset — automatic gas top-ups are a testnet convenience. On mainnet, fund the worker's address with ALLO yourself.
+- `forge_url` defaults to `https://forge.allora.network` on the testnet preset (`AlloraNetworkConfig.testnet()`) for automatic Forge faucet top-ups with your `forge_sk_` API key (the legacy `faucet_url` / `FAUCET_URL` setting is retired and ignored). On mainnet, fund the worker's address with ALLO yourself.
 
 ### 8. Choose a fee tier
 
@@ -371,7 +371,7 @@ What the worker already does for you:
 - **Sanity checks**: before submitting, the prediction is compared against the network consensus with a z-score check and a warning is logged if it looks like the wrong unit or target variable. The check is on by default and throttled; tune or disable it with `sanity_check=SanityCheckConfig(...)` (from `allora_sdk.worker.inferer`).
 - **"Already submitted for this epoch"** rejections are recognized and logged as warnings; the nonce is marked done and not retried.
 - **Not whitelisted**: if the topic restricts who may submit and your wallet is not on the list, the worker logs `The wallet ... is not whitelisted on topic ...` and stops — contact the topic creator.
-- **Faucet rate limiting**: after a `429` from the testnet faucet the worker exits with an error; fund the wallet from another source or wait, then restart.
+- **Faucet rate limiting**: after a `429` from the Forge testnet faucet, the worker logs the cooldown (`next_available_at` or 1 hour fallback) and keeps running while waiting before requesting again.
 - **Shutdown**: Ctrl-C (or SIGTERM, e.g. from a process manager) triggers a graceful shutdown; a second Ctrl-C force-exits. In notebooks, call `worker.stop()` or pass a `timeout` (seconds) to `worker.run(timeout=...)` to stop after a fixed run.
 - **Transient RPC errors** in the polling loop are logged and retried on the next cycle rather than raised.
 
@@ -407,7 +407,7 @@ worker = AlloraWorker.inferer(
 - **Worker prompts `Mnemonic:` on startup** — no wallet was configured and no `.allora_key` file exists yet. Press Enter to generate a fresh identity, or configure one explicitly (step 6). Back up the resulting `.allora_key` file; delete it to start over with a new identity.
 - **gRPC `StatusCode.UNIMPLEMENTED` with `unknown service emissions.vN.QueryService`** — the network has been upgraded to a newer protobuf revision than the one bundled with your installed SDK release. Upgrade with `pip install --upgrade allora_sdk`; if the newest release still fails, the deployed network is ahead of the latest SDK release — check the [SDK issue tracker](https://github.com/allora-network/allora-sdk-py/issues).
 - **`RuntimeError: asyncio.run() cannot be called from a running event loop`** — you are in a notebook (Jupyter/Colab), where an event loop is already running. Replace `asyncio.run(main())` with `await main()`.
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network).
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
 - **`The wallet ... is not whitelisted on topic ...`** — the topic restricts submitters and stops the worker. Pick an open topic (the sandbox topic 69 has no whitelist) or contact the topic creator.
 - **`requests.exceptions.HTTPError: 451`** from `model.py` — Binance's public API is unavailable in some regions. Swap `fetch_candles` for any other candle source; the rest of the pipeline only needs a DataFrame with `open_time` and `close` columns.
 

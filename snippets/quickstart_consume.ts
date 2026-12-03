@@ -9,13 +9,11 @@ async function main() {
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
     apiKey,
-    baseAPIUrl: "https://api.allora.network/v2",
   });
 
-  const inference = await client.getInferenceByTopicID(69);
-  const data = inference.inference_data;
-  console.log(`Topic ${data.topic_id} network inference: ${data.network_inference_normalized}`);
-  console.log(`Timestamp: ${data.timestamp}`);
+  const inference = await client.getNetworkInference(69);
+  console.log(`Topic ${inference.topic_id} network inference: ${inference.network_inference_normalized}`);
+  console.log(`Timestamp: ${inference.timestamp}`);
 }
 
 main().catch((err) => {

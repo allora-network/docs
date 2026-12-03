@@ -25,7 +25,7 @@ serves `emissions/v10`.
 | **gRPC** | `https://allora-grpc.testnet.allora.network/` | `https://allora-grpc.mainnet.allora.network/` |
 | **API (Cosmos LCD - REST)** | `https://allora-api.testnet.allora.network/` | `https://allora-api.mainnet.allora.network/` |
 | **Explorer** | `https://explorer.testnet.allora.network/allora-testnet-1` | `https://explorer.allora.network/` |
-| **Faucet** | `https://faucet.testnet.allora.network/` | — |
+| **Faucet** | `https://forge.allora.network/faucet` | — |
 
 The tables on this page are rendered from a machine-readable manifest served at `/api/networks.json`.
 Agents and scripts can read the same chain IDs, endpoints, and versions from there instead of scraping
@@ -46,7 +46,7 @@ and the [Release Notes](https://docs.allora.network/reference/release-notes).
 - **gRPC**: `https://allora-grpc.testnet.allora.network/`
 - **API (Cosmos LCD - REST)**: `https://allora-api.testnet.allora.network/`
 - **Explorer**: `https://explorer.testnet.allora.network/allora-testnet-1`
-- **Faucet**: `https://faucet.testnet.allora.network/`
+- **Faucet**: `https://forge.allora.network/faucet`
 
 Use the testnet for building and testing integrations, running workers/reputers, and trying features
 before they ship to mainnet. For wallet creation and faucet funding, see
