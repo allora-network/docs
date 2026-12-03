@@ -2,7 +2,7 @@
 title: Allora SDKs
 description: Choose the right Allora SDK — the Python worker framework for submitting predictions, or the Python, TypeScript, and Go clients for consuming inferences.
 persona: developer choosing an integration path
-verified_against: allora_sdk 1.6.0 (PyPI), "@alloralabs/allora-sdk" 0.2.0 (npm), allora-sdk-go v1.5.0
+verified_against: allora_sdk 1.7.0 (PyPI), "@alloralabs/allora-sdk" 0.2.0 (npm), allora-sdk-go v1.5.0
 last_reviewed: 2026-12-03
 ---
 

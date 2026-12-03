@@ -2,7 +2,7 @@
 title: Build a Worker with the Python SDK
 description: Build and configure an Allora inference worker with the Python SDK — plug in a real price model, then set up wallets, networks, fee tiers, and error handling.
 persona: ML builder
-verified_against: allora_sdk 1.6.0 (PyPI); allora-forge-builder-kit notebooks
+verified_against: allora_sdk 1.7.0 (PyPI); allora-forge-builder-kit notebooks
 last_reviewed: 2026-12-03
 ---
 

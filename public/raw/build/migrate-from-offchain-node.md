@@ -2,7 +2,7 @@
 title: Migrate from the Offchain Node
 description: Move a worker off the deprecated allora-offchain-node + Model Development Kit stack onto the Allora Python SDK and the Forge Builder Kit.
 persona: ML builder running a legacy offchain-node worker
-verified_against: allora-offchain-node README + config.example.json (dev branch), allora_sdk 1.6.0 (PyPI), allora-forge-builder-kit README (main branch)
+verified_against: allora-offchain-node README + config.example.json (dev branch), allora_sdk 1.7.0 (PyPI), allora-forge-builder-kit README (main branch)
 last_reviewed: 2026-08-03
 ---
 
@@ -25,7 +25,7 @@ Replace an `allora-offchain-node` worker with a Python SDK worker that keeps the
   - `worker[].topicId` for each topic you serve
 - An Allora API key — free at [developer.allora.network](https://developer.allora.network). On testnet, the worker uses it to request ALLO gas from the faucet automatically.
 
-The published SDK release (`allora_sdk` 1.6.0) also covers reputers: `AlloraWorker.reputer(...)` takes a reputer function built from your ground-truth and loss functions via `make_reputer_function(get_ground_truth, loss_fn)`, and `min_stake_uallo` replaces the offchain node's `minStake` — see [Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer). The offchain node also continues to run reputers.
+The published SDK release (`allora_sdk` 1.7.0) also covers reputers: `AlloraWorker.reputer(...)` takes a reputer function built from your ground-truth and loss functions via `make_reputer_function(get_ground_truth, loss_fn)`, and `min_stake_uallo` replaces the offchain node's `minStake` — see [Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer). The offchain node also continues to run reputers.
 
 ## Steps
 

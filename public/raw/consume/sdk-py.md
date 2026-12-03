@@ -2,7 +2,7 @@
 title: Allora Python SDK
 description: Submit ML predictions with AlloraWorker, make typed chain queries with AlloraRPCClient, and read topics and inferences with AlloraAPIClient.
 persona: ML builder
-verified_against: allora_sdk 1.6.0 (PyPI), github.com/allora-network/allora-sdk-py
+verified_against: allora_sdk 1.7.0 (PyPI), github.com/allora-network/allora-sdk-py
 last_reviewed: 2026-12-03
 ---
 

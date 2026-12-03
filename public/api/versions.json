@@ -1,7 +1,7 @@
 {
   "chain_testnet": "v0.17.0",
   "chain_mainnet": "v0.17.0",
-  "allora_sdk": "1.6.0",
+  "allora_sdk": "1.7.0",
   "allora_sdk_ts": "0.2.0",
   "allora_sdk_go": "v1.5.0",
   "builder_kit": "3.0.0",

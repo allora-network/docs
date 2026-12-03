@@ -2,7 +2,7 @@
 title: Consume an inference in 2 minutes
 description: Fetch the Allora network's latest aggregated inference with a single curl, then with the TypeScript, Python, or Go SDK.
 persona: app developer
-verified_against: Forge API Gateway (api.developer.allora.network); @alloralabs/allora-sdk 0.2.0 (npm); allora_sdk 1.6.0 (PyPI); allora-sdk-go v1.5.0
+verified_against: Forge API Gateway (api.developer.allora.network); @alloralabs/allora-sdk 0.2.0 (npm); allora_sdk 1.7.0 (PyPI); allora-sdk-go v1.5.0
 last_reviewed: 2026-12-03
 ---
 
