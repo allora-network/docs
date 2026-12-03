@@ -131,7 +131,7 @@ curl -s https://docs.allora.network/raw/get-started/quickstart-agents.md | head 
 title: Agent quickstart
 description: An operating guide for AI coding agents — load the machine-readable docs, apply the guardrails, and submit and consume a live testnet inference without human input.
 persona: AI coding agent
-verified_against: allora-sdk-py (github.com/allora-network/allora-sdk-py) on allora-testnet-1 (emissions/v10); live api.allora.network v2 responses; allora-forge-builder-kit main (2026-07-22)
+verified_against: allora_sdk (PyPI) on allora-testnet-1 (emissions/v10); Forge API Gateway (api.developer.allora.network); allora-forge-builder-kit main
 last_reviewed: 2026-12-03
 ---
 

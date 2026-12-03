@@ -25,6 +25,8 @@ The same `forge_sk_` key works for both the Forge API Gateway (`https://api.deve
 Include your key in gateway requests using the `Authorization: Bearer` header:
 
 ```bash
+export ALLORA_API_KEY="forge_sk_..."
+
 # List catalog topics for mainnet, testnet, or offchain
 curl -s "https://api.developer.allora.network/testnet/topics" \
   -H "accept: application/json" \
@@ -43,6 +45,44 @@ curl -s "https://api.developer.allora.network/testnet/historical/inference/69?li
 
 Replace `testnet` with `mainnet` or `offchain` as needed, and `69` with the topic ID you want to query.
 
+### Forge API Gateway Response (`NetworkInference`)
+
+`GET /{network}/inference/{topic_id}` returns a flat `NetworkInference` JSON object directly at the top level (no `network_inferences` wrapper):
+
+```json
+{
+  "network": "testnet",
+  "topic_id": 69,
+  "combined_value": [{ "label_name": "y", "value": "63336.29812746" }],
+  "naive_value": [{ "label_name": "y", "value": "63310.12000000" }],
+  "label_names": ["y"],
+  "nonce": 1349577,
+  "extra_data": "",
+  "timestamp_ms": 1785448685123,
+  "consensus_time": "2026-07-14T10:40:00Z",
+  "height_tx": 1349578,
+  "inference_block_height": "1349577",
+  "inferer_values": [
+    { "worker": "allo1...", "values": [{ "label_name": "y", "value": "63340.50" }] }
+  ],
+  "forecaster_values": [],
+  "cached_at": "2026-07-14T10:40:45Z",
+  "next_prediction_expected_at": "2026-07-14T10:45:00Z",
+  "is_stale": false,
+  "seconds_late": null,
+  "network_inference": "63336298127460000000000",
+  "network_inference_normalized": "63336.29812746",
+  "token_decimals": 18,
+  "timestamp": 1785448685,
+  "confidence_interval_percentiles": ["..."],
+  "confidence_interval_percentiles_normalized": ["..."],
+  "confidence_interval_values": ["..."],
+  "confidence_interval_values_normalized": ["..."]
+}
+```
+
+Use `network_inference_normalized` for human-readable prices (and `confidence_interval_values_normalized` for normalized confidence bounds); `network_inference` is the raw base-unit integer.
+
 ### API Key Security
 
 Your API key is a sensitive credential that should be kept secure. Do not share your API key or commit it to version control systems. Instead, use environment variables or secure credential storage mechanisms to manage your API key.
@@ -56,7 +96,9 @@ const apiKey = process.env.ALLORA_API_KEY;
 
 API requests are subject to rate limiting. If you exceed the rate limit, you will receive a 429 Too Many Requests response. To avoid rate limiting issues, consider implementing retry logic with exponential backoff in your applications.
 
-## API Endpoints
+## Direct Cosmos LCD Endpoints
+
+If you query an Allora chain node's Cosmos REST / LCD interface directly (instead of the Forge API Gateway above), the endpoint returns a nested `network_inferences` envelope:
 
 **Generic**: `https://allora-api.testnet.allora.network/emissions/{version_number}/latest_network_inferences/{topic_id}`
 
@@ -70,7 +112,7 @@ An **outlier-resistant** variant is available for single-label regression topics
 
 **Outlier-resistant**: `https://allora-api.testnet.allora.network/emissions/v10/latest_network_inferences_outlier_resistant/{topic_id}`
 
-Sample Response (single-output regression topic):
+Sample Direct Cosmos REST / LCD Response (single-output regression topic, separate from the flat Forge Gateway HTTP response above):
 
 ```json
 {

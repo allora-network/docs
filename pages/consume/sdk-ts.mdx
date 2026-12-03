@@ -35,7 +35,7 @@ yarn add @alloralabs/allora-sdk
 ```
 
 <Callout type="info">
-Import from the package root: `from "@alloralabs/allora-sdk"`.
+Import from the package root: `import { AlloraAPIClient } from "@alloralabs/allora-sdk"`.
 </Callout>
 
 ### 2. Fetch a network inference
@@ -118,15 +118,24 @@ const client = new AlloraAPIClient({
 });
 
 try {
-  let page = await client.getHistoricalInferences(42, { limit: 100 });
-  console.log(page.metadata.label_names, page.inferences.length);
+  let cursor: string | undefined;
+  let total = 0;
 
-  if (page.pagination.next_cursor) {
-    page = await client.getHistoricalInferences(42, {
+  while (true) {
+    const page = await client.getHistoricalInferences(42, {
       limit: 100,
-      cursor: page.pagination.next_cursor,
+      ...(cursor ? { cursor } : {}),
     });
+    total += page.inferences.length;
+    console.log(page.metadata.label_names, page.inferences.length);
+
+    if (!page.pagination.next_cursor) {
+      break;
+    }
+    cursor = page.pagination.next_cursor;
   }
+
+  console.log(`Fetched ${total} historical inferences`);
 } catch (err) {
   if (err instanceof InsufficientBalanceError) {
     console.log("Top up your balance at developer.allora.network");

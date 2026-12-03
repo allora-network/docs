@@ -2,7 +2,7 @@
 title: Setup Wallet
 description: Follow the instructions here to install our CLI tool allorad, which is needed to create a wallet.
 persona: New Allora developer
-verified_against: docs content as of 2026-07-30
+verified_against: Forge faucet (https://forge.allora.network/faucet), allora_sdk 1.7.0 (2026-12-03)
 last_reviewed: 2026-12-03
 ---
 

@@ -120,7 +120,7 @@
     "sdk_go_topics.go": {
       "timeoutSeconds": 180,
       "requires": ["apiKey"],
-      "expect": "Catalog topics: [0-9]"
+      "expect": "Catalog topics: [1-9][0-9]*"
     },
     "sdk_py_worker.py": {
       "mode": "long-running",

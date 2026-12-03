@@ -3,7 +3,7 @@ title: Deploy a worker in 10 minutes
 description: Run a Python inference worker that submits a live prediction to Allora's testnet sandbox topic.
 persona: ML builder
 verified_against: allora_sdk 1.7.0 (PyPI) on allora-testnet-1 (emissions/v10)
-last_reviewed: 2026-08-03
+last_reviewed: 2026-12-03
 ---
 
 # Deploy a worker in 10 minutes
