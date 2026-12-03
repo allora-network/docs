@@ -8,7 +8,11 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
+		os.Exit(1)
+	}
 
 	// Fetch a single topic (42 is the BTC/USD 8-hour price prediction topic)
 	topic, err := client.GetTopic(42)

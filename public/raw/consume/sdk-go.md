@@ -51,7 +51,11 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
+		os.Exit(1)
+	}
 
 	// Fetch a single topic (42 is the BTC/USD 8-hour price prediction topic)
 	topic, err := client.GetTopic(42)
@@ -285,7 +289,11 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
+		os.Exit(1)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -319,10 +327,10 @@ Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` s
 ## API client reference
 
 ```go
-func NewAPIClient(apiKey string, opts ...APIClientOption) *apiClient
+func NewAPIClient(apiKey string, opts ...APIClientOption) (*apiClient, error)
 ```
 
-If `apiKey` is empty, a shared default key is used, which may be rate limited — always pass your own key in production. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
+`apiKey` is required: pass your own key from [developer.allora.network](https://developer.allora.network) (free, self-serve), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |

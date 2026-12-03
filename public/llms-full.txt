@@ -629,9 +629,14 @@ Save this as `quickstart-consume.ts`:
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
 
 async function main() {
+  const apiKey = process.env.ALLORA_API_KEY;
+  if (!apiKey) {
+    throw new Error("ALLORA_API_KEY is required");
+  }
+
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
-    apiKey: process.env.ALLORA_API_KEY,
+    apiKey,
     baseAPIUrl: "https://api.allora.network/v2",
   });
 
@@ -735,7 +740,10 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	topic, err := client.GetTopic(69)
 	if err != nil {
@@ -1020,9 +1028,14 @@ npm init -y && npm install @alloralabs/allora-sdk tsx
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
 
 async function main() {
+  const apiKey = process.env.ALLORA_API_KEY;
+  if (!apiKey) {
+    throw new Error("ALLORA_API_KEY is required");
+  }
+
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
-    apiKey: process.env.ALLORA_API_KEY,
+    apiKey,
     baseAPIUrl: "https://api.allora.network/v2",
   });
 
@@ -1085,7 +1098,10 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	topic, err := client.GetTopic(69)
 	if err != nil {
@@ -1918,7 +1934,7 @@ async def main():
         run=run_model,
         topic_id=69,
         network=AlloraNetworkConfig.testnet(),
-        api_key=os.environ.get("ALLORA_API_KEY"),
+        api_key=os.environ["ALLORA_API_KEY"],
     )
     async for result in worker.run():
         if isinstance(result, Exception):
@@ -4509,7 +4525,7 @@ Allora ships SDKs in Python, TypeScript, and Go. Which one you need depends on w
 | TypeScript | [`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk) | `npm install @alloralabs/allora-sdk` |
 | Go | [`allora-sdk-go`](https://github.com/allora-network/allora-sdk-go) | `go get github.com/allora-network/allora-sdk-go` |
 
-All three use the same free API key from [developer.allora.network](https://developer.allora.network) for Allora API access.
+All three need your own API key for Allora API access. Create one for free at [developer.allora.network](https://developer.allora.network); the same personal key works with every SDK.
 
 ## Which should I use?
 
@@ -4565,9 +4581,14 @@ import {
   PriceInferenceTimeframe,
 } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -4608,9 +4629,14 @@ Signature: 0x4c7c574aff854cae2cd89810b48a3427d6c6c0c392a5a86ff71a0a2be9a0714f722
 ```typescript
 import { AlloraAPIClient, ChainSlug, AlloraTopic } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -4642,9 +4668,14 @@ Any topic ID from `getAllTopics()` works — not just the price prediction topic
 ```typescript
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -4675,7 +4706,7 @@ constructor(config: AlloraAPIClientConfig)
 ```
 
 - `chainSlug` — `ChainSlug.TESTNET` or `ChainSlug.MAINNET`. Selects which chain's topics are queried. Defaults to mainnet when omitted.
-- `apiKey` — your API key. If omitted, a shared default key is used, which may be rate limited; always set your own key in production.
+- `apiKey` — required. Your API key from [developer.allora.network](https://developer.allora.network) (free, self-serve). The client throws if it is missing; read it from an environment variable such as `ALLORA_API_KEY` rather than hardcoding it.
 - `baseAPIUrl` — optional API base URL. Defaults to `https://api.upshot.xyz/v2`; `https://api.allora.network/v2` serves the same API and also works here.
 
 #### `getAllTopics()`
@@ -4742,7 +4773,7 @@ enum SignatureFormat {
 ```typescript
 interface AlloraAPIClientConfig {
   chainSlug?: ChainSlug;
-  apiKey?: string;
+  apiKey: string;
   baseAPIUrl?: string;
 }
 
@@ -4787,7 +4818,7 @@ The `confidence_interval_*` fields are declared on `AlloraInferenceData` but the
 - **`ERR_PACKAGE_PATH_NOT_EXPORTED: Package subpath './v2' is not defined`** — you are importing from `@alloralabs/allora-sdk/v2`. Since v0.1.1 the client is exported from the package root: `import { AlloraAPIClient } from '@alloralabs/allora-sdk'`.
 - **`fetch is not defined`** — the SDK relies on the global `fetch` API; upgrade to Node.js 18+.
 - **HTTP 401/403 errors** — check that `ALLORA_API_KEY` is set and valid. Free keys are available at [developer.allora.network](https://developer.allora.network).
-- **HTTP 429 (rate limited)** — you are on the shared default key or exceeding your key's limits; pass your own `apiKey` and add retry with backoff.
+- **HTTP 429 (rate limited)** — you are exceeding your key's rate limits; add retry with backoff.
 - **Empty or missing fields on the inference** — see the Callout above: only `network_inference`, `network_inference_normalized`, `topic_id`, `timestamp`, and `extra_data` are currently returned in `inference_data`.
 
 ## Next
@@ -5097,7 +5128,11 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
+		os.Exit(1)
+	}
 
 	// Fetch a single topic (42 is the BTC/USD 8-hour price prediction topic)
 	topic, err := client.GetTopic(42)
@@ -5331,7 +5366,11 @@ import (
 )
 
 func main() {
-	client := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
+		os.Exit(1)
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -5365,10 +5404,10 @@ Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` s
 ## API client reference
 
 ```go
-func NewAPIClient(apiKey string, opts ...APIClientOption) *apiClient
+func NewAPIClient(apiKey string, opts ...APIClientOption) (*apiClient, error)
 ```
 
-If `apiKey` is empty, a shared default key is used, which may be rate limited — always pass your own key in production. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
+`apiKey` is required: pass your own key from [developer.allora.network](https://developer.allora.network) (free, self-serve), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |

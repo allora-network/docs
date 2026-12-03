@@ -70,9 +70,14 @@ Signature: 0x4c7c574aff854cae2cd89810b48a3427d6c6c0c392a5a86ff71a0a2be9a0714f722
 ```typescript
 import { AlloraAPIClient, ChainSlug, AlloraTopic } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -104,9 +109,14 @@ Any topic ID from `getAllTopics()` works — not just the price prediction topic
 ```typescript
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
 
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
 const client = new AlloraAPIClient({
   chainSlug: ChainSlug.TESTNET,
-  apiKey: process.env.ALLORA_API_KEY,
+  apiKey,
 });
 
 async function main() {
@@ -137,7 +147,7 @@ constructor(config: AlloraAPIClientConfig)
 ```
 
 - `chainSlug` — `ChainSlug.TESTNET` or `ChainSlug.MAINNET`. Selects which chain's topics are queried. Defaults to mainnet when omitted.
-- `apiKey` — your API key. If omitted, a shared default key is used, which may be rate limited; always set your own key in production.
+- `apiKey` — required. Your API key from [developer.allora.network](https://developer.allora.network) (free, self-serve). The client throws if it is missing; read it from an environment variable such as `ALLORA_API_KEY` rather than hardcoding it.
 - `baseAPIUrl` — optional API base URL. Defaults to `https://api.upshot.xyz/v2`; `https://api.allora.network/v2` serves the same API and also works here.
 
 #### `getAllTopics()`
@@ -204,7 +214,7 @@ enum SignatureFormat {
 ```typescript
 interface AlloraAPIClientConfig {
   chainSlug?: ChainSlug;
-  apiKey?: string;
+  apiKey: string;
   baseAPIUrl?: string;
 }
 
@@ -251,7 +261,7 @@ The `confidence_interval_*` fields are declared on `AlloraInferenceData` but the
 - **`ERR_PACKAGE_PATH_NOT_EXPORTED: Package subpath './v2' is not defined`** — you are importing from `@alloralabs/allora-sdk/v2`. Since v0.1.1 the client is exported from the package root: `import { AlloraAPIClient } from '@alloralabs/allora-sdk'`.
 - **`fetch is not defined`** — the SDK relies on the global `fetch` API; upgrade to Node.js 18+.
 - **HTTP 401/403 errors** — check that `ALLORA_API_KEY` is set and valid. Free keys are available at [developer.allora.network](https://developer.allora.network).
-- **HTTP 429 (rate limited)** — you are on the shared default key or exceeding your key's limits; pass your own `apiKey` and add retry with backoff.
+- **HTTP 429 (rate limited)** — you are exceeding your key's rate limits; add retry with backoff.
 - **Empty or missing fields on the inference** — see the Callout above: only `network_inference`, `network_inference_normalized`, `topic_id`, `timestamp`, and `extra_data` are currently returned in `inference_data`.
 
 ## Next
