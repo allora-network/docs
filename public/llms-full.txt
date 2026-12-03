@@ -202,10 +202,12 @@ opens. Stop it with `Ctrl+C`.
 - **`unknown service emissions.v9.QueryService`** — your installed `allora_sdk`
   release predates the testnet's `emissions/v10` upgrade (see
   [Networks](https://docs.allora.network/reference/networks)). Upgrade with `pip install --upgrade allora_sdk`.
-- **Faucet rate-limited** (`Too many faucet requests`) — wait a few minutes and
-  rerun, or request funds manually at
-  [https://faucet.testnet.allora.network](https://faucet.testnet.allora.network)
-  for the address shown in your startup banner, then rerun the worker.
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is
+  rate-limited (1 payout per 24 hours by default). The worker logs when the next
+  payout is allowed and keeps running during the cooldown, or you can request
+  funds manually at
+  [https://forge.allora.network/faucet](https://forge.allora.network/faucet)
+  for the address shown in your startup banner.
 - **Worker sits idle** (`Our unfulfilled nonces: -`) — the topic's current
   submission window has already been fulfilled or closed. Leave the worker
   running; it submits automatically when the next window opens.
@@ -285,13 +287,13 @@ Save your API key into the repo directory and load it into the environment
 without displaying it:
 
 ```bash
-echo "UP-..." > .allora_api_key
+echo "forge_sk_..." > .allora_api_key
 
 # Load into env without displaying the value
 export ALLORA_API_KEY=$(cat .allora_api_key)
 ```
 
-(Replace `UP-...` with the key you copied in step 1.)
+(Replace `forge_sk_...` with the key you copied in step 1.)
 
 ### 3. Backfill data and train a baseline
 
@@ -540,16 +542,16 @@ Fetch the Allora network's latest aggregated inference with a single curl, then 
 ## Goal
 
 Fetch the network's latest aggregated inference for a live topic from the
-Allora API (`api.allora.network`) — first with a single `curl`, then with the
-SDK of your choice. The examples query **topic 69** ("PLAYGROUND: 1 day
-BTC/USD Price Prediction") on testnet — the same topic the
+Forge API Gateway (`api.developer.allora.network`) — first with a single `curl`,
+then with the SDK of your choice. The examples query **topic 69** ("PLAYGROUND:
+1 day BTC/USD Price Prediction") on testnet — the same topic the
 [worker quickstart](https://docs.allora.network/get-started/quickstart-worker) submits predictions to.
 
 ## Prerequisites
 
 - A free Allora API key. Keys are self-serve: sign up at the
   [Allora Developer Portal](https://developer.allora.network) and create a key
-  from your dashboard. Keys are prefixed with `UP-`.
+  from your dashboard. Keys are prefixed with `forge_sk_`.
 - `curl` for the first request; for the SDK step, whichever runtime you pick:
   Node.js 18+, Python 3.10+, or Go 1.24+.
 
@@ -561,34 +563,29 @@ Keep the key out of your shell history and code by reading it from an
 environment variable:
 
 ```bash
-export ALLORA_API_KEY=<YOUR_API_KEY>
+export ALLORA_API_KEY="forge_sk_..."
 ```
 
 ### 2. Fetch an inference with curl
 
 ```bash
-curl -s "https://api.allora.network/v2/allora/consumer/ethereum-11155111?allora_topic_id=69" \
+curl -s "https://api.developer.allora.network/testnet/inference/69" \
   -H "accept: application/json" \
-  -H "x-api-key: $ALLORA_API_KEY"
+  -H "Authorization: Bearer $ALLORA_API_KEY"
 ```
 
 You get the latest aggregated network inference for the topic:
 
 ```json
 {
-  "request_id": "11bfa420-0a3d-49e2-b4e6-3ef10fcf2c9c",
-  "status": true,
-  "data": {
-    "signature": "0x656ac0177a6331cf1dcfb113c418e6bd137850191c266364bdd8f847cec377934edb582662b0d299f4d5f27c0f35edbb86d7e84c9d76feb116ef7bd3832c70571c",
-    "token_decimals": 18,
-    "inference_data": {
-      "network_inference": "64609501828101036794984",
-      "network_inference_normalized": "64609.501828101036794984",
-      "topic_id": "69",
-      "timestamp": 1785448720,
-      "extra_data": "0x"
-    }
-  }
+  "network": "testnet",
+  "topic_id": 69,
+  "network_inference": "64609501828101036794984",
+  "network_inference_normalized": "64609.501828101036794984",
+  "token_decimals": 18,
+  "timestamp": 1785448720,
+  "is_stale": false,
+  "extra_data": "0x"
 }
 ```
 
@@ -597,16 +594,14 @@ What the fields mean:
 - **`network_inference_normalized`** — the network's aggregated (combined)
   inference in human-readable units. If you want one number from Allora, this
   is it.
-- **`network_inference`** — the same value as a fixed-point integer, scaled by
-  `token_decimals` (here 10^18), for use on-chain.
+- **`network_inference`** — the same value in raw base units, scaled by
+  `token_decimals` (here 10^18).
 - **`timestamp`** — Unix seconds when the inference was generated. Active
   topics update every epoch, so this should be recent.
-- **`signature`** — the payload signed for the format named in the URL path.
-  `ethereum-11155111` (Ethereum Sepolia) is the only signature format the SDKs
-  define today.
-- The response schema also reserves optional `confidence_interval_percentiles`
-  and `confidence_interval_values` fields that quantify how much workers agree
-  on the value; they are not populated for every topic. See
+- **`is_stale`** — whether the cached inference is behind the topic's expected
+  prediction cadence.
+- The response schema also includes optional `confidence_interval_percentiles`
+  and `confidence_interval_values` fields when populated by the topic. See
   [Confidence Intervals](https://docs.allora.network/learn/confidence-intervals) for how the network
   computes them.
 
@@ -637,13 +632,11 @@ async function main() {
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
     apiKey,
-    baseAPIUrl: "https://api.allora.network/v2",
   });
 
-  const inference = await client.getInferenceByTopicID(69);
-  const data = inference.inference_data;
-  console.log(`Topic ${data.topic_id} network inference: ${data.network_inference_normalized}`);
-  console.log(`Timestamp: ${data.timestamp}`);
+  const inference = await client.getNetworkInference(69);
+  console.log(`Topic ${inference.topic_id} network inference: ${inference.network_inference_normalized}`);
+  console.log(`Timestamp: ${inference.timestamp}`);
 }
 
 main().catch((err) => {
@@ -651,11 +644,6 @@ main().catch((err) => {
   process.exit(1);
 });
 ```
-
-Import from the package root (`@alloralabs/allora-sdk`) — the `/v2` subpath
-shown in older examples is not exported by the published package. The
-snippet also pins `baseAPIUrl` to `https://api.allora.network/v2`; the
-SDK's built-in default still points at a legacy host.
 
 Run it:
 
@@ -686,18 +674,17 @@ snippet drives it with `asyncio.run`:
 import asyncio
 import os
 
-from allora_sdk.api_client import AlloraAPIClient, ChainID
+from allora_sdk.api_client import AlloraAPIClient, Network
 
 
 async def main():
-    client = AlloraAPIClient(
-        chain_id=ChainID.TESTNET,
+    async with AlloraAPIClient(
         api_key=os.environ["ALLORA_API_KEY"],
-    )
-    inference = await client.get_inference_by_topic_id(69)
-    data = inference.inference_data
-    print(f"Topic {data.topic_id} network inference: {data.network_inference_normalized}")
-    print(f"Timestamp: {data.timestamp}")
+        network=Network.TESTNET,
+    ) as client:
+        inference = await client.get_network_inference(69)
+        print(f"Topic {inference.topic_id} network inference: {inference.network_inference_normalized}")
+        print(f"Timestamp: {inference.timestamp}")
 
 
 asyncio.run(main())
@@ -724,23 +711,28 @@ go mod init allora-consume
 go get github.com/allora-network/allora-sdk-go
 ```
 
-The Go SDK's API client exposes topic queries against testnet rather than
-the consumer endpoint; each topic carries its latest network inference.
-Save this as `main.go`:
+`NewAPIClient` defaults to mainnet, so the snippet passes
+`allora.WithNetwork(allora.NetworkTestnet)` and calls `GetTopic(69)` and
+`GetNetworkInference(ctx, 69)`. Save this as `main.go`:
 
 ```go
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	allora "github.com/allora-network/allora-sdk-go"
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -749,12 +741,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if topic.LatestNetworkInference == nil {
-		log.Fatal("topic has no network inference yet")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	inference, err := client.GetNetworkInference(ctx, 69)
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	fmt.Printf("%s (topic %d)\n", topic.TopicName, topic.TopicID)
-	fmt.Printf("Network inference: %s\n", topic.LatestNetworkInference.CombinedValue)
+	fmt.Printf("%s (topic %d)\n", topic.Metadata, topic.ID)
+	fmt.Printf("Network inference: %s\n", inference.NetworkInferenceNormalized)
 }
 ```
 
@@ -766,12 +763,12 @@ go run .
 
 ```text
 PLAYGROUND: 1 day BTC/USD Price Prediction (topic 69)
-Network inference: 64609.50182810103679498465574550800
+Network inference: 64609.501828101036794984
 ```
 
 ## Verify
 
-- The curl response has `"status": true` and a `network_inference_normalized`
+- The curl response has `topic_id: 69` and a `network_inference_normalized`
   value; for topic 69 it is a 1-day BTC/USD price prediction, so it should be
   in the vicinity of the current BTC price.
 - `timestamp` is within the last few minutes — topic 69 settles a new
@@ -781,30 +778,27 @@ Network inference: 64609.50182810103679498465574550800
 
 ## Troubleshoot
 
-- **HTTP 401, `No active API user found for API key`** — the key is missing or
-  wrong. Check that `ALLORA_API_KEY` is exported in the shell you are running
-  from and that the request sends it in the `x-api-key` header.
-- **HTTP 404, `Could not get network inferences for allora topic id N`** — the
-  topic does not exist or has no network inference. List live topics and pick
-  one with `"is_active": true`:
+- **HTTP 401** — the key is missing, invalid, or lacks the `forge_sk_` prefix.
+  Check that `ALLORA_API_KEY` is exported in the shell you are running from and
+  sent as `Authorization: Bearer $ALLORA_API_KEY`.
+- **HTTP 404 (`topic_not_found`)** — the topic does not exist or has no
+  network inference on the selected network. List catalog topics:
 
   ```bash
-  curl -s "https://api.allora.network/v2/allora/allora-testnet-1/topics" \
-    -H "x-api-key: $ALLORA_API_KEY"
+  curl -s "https://api.developer.allora.network/testnet/topics" \
+    -H "Authorization: Bearer $ALLORA_API_KEY"
   ```
 
-- **HTTP 429** — you are rate limited; retry with backoff. The Go client can
-  do this automatically: `allora.NewAPIClient(apiKey, allora.WithDefaultBackoff())`.
-- **TypeScript: `ERR_PACKAGE_PATH_NOT_EXPORTED`** — you imported
-  `@alloralabs/allora-sdk/v2`. Import from `@alloralabs/allora-sdk` (the
-  package root) instead.
+- **HTTP 429 (rate limited)** — retries are opt-in across all three SDKs:
+  `backoff: true` (TypeScript), `backoff=Backoff.default()` (Python), or
+  `allora.WithDefaultBackoff()` (Go).
 - **Python: pip cannot find a compatible `allora_sdk`** — the package requires
   Python 3.10 or newer; upgrade your interpreter and recreate the virtual
   environment.
 - **Go: `go.mod requires go >= 1.24.0`** — upgrade your Go toolchain to 1.24
   or newer.
-- **Stale `timestamp`** — the topic has gone quiet. Use the topics query above
-  and choose an active topic with a recent `latest_network_inference`.
+- **Stale `timestamp` or `is_stale: true`** — the topic has gone quiet. Use the
+  topics query above and pick another active topic ID.
 
 ## Next
 
@@ -812,7 +806,7 @@ Network inference: 64609.50182810103679498465574550800
   [Confidence Intervals](https://docs.allora.network/learn/confidence-intervals) to understand the
   percentile ranges the network computes around an inference.
 - **Go deeper on the API** — the [Allora API reference](https://docs.allora.network/consume/api) breaks
-  down the on-chain query route and every response field, and the
+  down both the Forge API Gateway and direct Cosmos LCD queries, and the
   [consumer docs](https://docs.allora.network/consume/overview) cover the other ways to consume.
 - **Browse more topics** — every SDK can enumerate topics
   (`getAllTopics()` / `get_all_topics()` / `GetTopics()`) so you can point the
@@ -902,7 +896,7 @@ each manifest — is on
 - **`ALLORA_API_KEY` — the one human step.** Keys are self-serve for humans:
   your operator signs up at the
   [Allora Developer Portal](https://developer.allora.network) and creates a
-  key from the dashboard (keys are prefixed `UP-`). Have them export it in
+  key from the dashboard (keys are prefixed `forge_sk_`). Have them export it in
   your environment:
 
   ```bash
@@ -1006,14 +1000,14 @@ API. This is the value consumers integrate — your submission from step 4 is
 one of the inputs the network synthesizes it from.
 
 ```bash
-curl -s "https://api.allora.network/v2/allora/consumer/ethereum-11155111?allora_topic_id=69" \
+curl -s "https://api.developer.allora.network/testnet/inference/69" \
   -H "accept: application/json" \
-  -H "x-api-key: $ALLORA_API_KEY"
+  -H "Authorization: Bearer $ALLORA_API_KEY"
 ```
 
-The one field to extract is `data.inference_data.network_inference_normalized`
-— the aggregated inference in human-readable units. `timestamp` (Unix
-seconds) should be recent; active topics settle every few minutes.
+The one field to extract is `network_inference_normalized` — the aggregated
+inference in human-readable units. `timestamp` (Unix seconds) should be recent
+and `is_stale` should be `false`.
 
 If you are integrating this into an application, use the SDK for the runtime
 you are already in instead of raw HTTP:
@@ -1036,13 +1030,11 @@ async function main() {
   const client = new AlloraAPIClient({
     chainSlug: ChainSlug.TESTNET,
     apiKey,
-    baseAPIUrl: "https://api.allora.network/v2",
   });
 
-  const inference = await client.getInferenceByTopicID(69);
-  const data = inference.inference_data;
-  console.log(`Topic ${data.topic_id} network inference: ${data.network_inference_normalized}`);
-  console.log(`Timestamp: ${data.timestamp}`);
+  const inference = await client.getNetworkInference(69);
+  console.log(`Topic ${inference.topic_id} network inference: ${inference.network_inference_normalized}`);
+  console.log(`Timestamp: ${inference.timestamp}`);
 }
 
 main().catch((err) => {
@@ -1052,8 +1044,7 @@ main().catch((err) => {
 ```
 
 Run with `npx tsx quickstart-consume.ts`. Import from the package root
-(`@alloralabs/allora-sdk`, not `/v2`) and keep `baseAPIUrl` pinned as in the
-snippet.
+(`@alloralabs/allora-sdk`).
 
 **Python** (3.10+, same venv as above):
 
@@ -1061,18 +1052,17 @@ snippet.
 import asyncio
 import os
 
-from allora_sdk.api_client import AlloraAPIClient, ChainID
+from allora_sdk.api_client import AlloraAPIClient, Network
 
 
 async def main():
-    client = AlloraAPIClient(
-        chain_id=ChainID.TESTNET,
+    async with AlloraAPIClient(
         api_key=os.environ["ALLORA_API_KEY"],
-    )
-    inference = await client.get_inference_by_topic_id(69)
-    data = inference.inference_data
-    print(f"Topic {data.topic_id} network inference: {data.network_inference_normalized}")
-    print(f"Timestamp: {data.timestamp}")
+        network=Network.TESTNET,
+    ) as client:
+        inference = await client.get_network_inference(69)
+        print(f"Topic {inference.topic_id} network inference: {inference.network_inference_normalized}")
+        print(f"Timestamp: {inference.timestamp}")
 
 
 asyncio.run(main())
@@ -1090,15 +1080,20 @@ go mod init allora-consume && go get github.com/allora-network/allora-sdk-go
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	allora "github.com/allora-network/allora-sdk-go"
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+	)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -1107,12 +1102,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if topic.LatestNetworkInference == nil {
-		log.Fatal("topic has no network inference yet")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	inference, err := client.GetNetworkInference(ctx, 69)
+	if err != nil {
+		log.Fatal(err)
 	}
 
-	fmt.Printf("%s (topic %d)\n", topic.TopicName, topic.TopicID)
-	fmt.Printf("Network inference: %s\n", topic.LatestNetworkInference.CombinedValue)
+	fmt.Printf("%s (topic %d)\n", topic.Metadata, topic.ID)
+	fmt.Printf("Network inference: %s\n", inference.NetworkInferenceNormalized)
 }
 ```
 
@@ -1137,7 +1137,7 @@ list — your prediction appears as `{"label": "y", "value": "123.45"}`. The
 legacy top-level `value` field reads `"0"` for topics that use labeled
 values; that is not a failed submission.
 
-For the read path, the curl in step 5 returns `"status": true` and a
+For the read path, the curl in step 5 returns `topic_id: 69` and a
 `network_inference_normalized` in the vicinity of the current BTC/USD price.
 
 Report the transaction hash and the fetched inference value back to your
@@ -1152,26 +1152,27 @@ operator. Do not report `.allora_key` contents or the API key.
   `allora_sdk` release predates the testnet's `emissions/v10` upgrade.
   Upgrade with `pip install --upgrade allora_sdk`; see
   [Networks](https://docs.allora.network/reference/networks) for the currently deployed chain version.
-- **Faucet rate-limited** (`Too many faucet requests`) — the worker process
-  **exits** on this error, so the background job from step 3 is gone. Request
-  funds directly, authenticated with your API key, for the wallet address
-  printed in the worker's startup banner (one request per address — repeats
-  within a short window are themselves rate-limited):
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet enforces
+  per-user, per-address, and per-network quotas (1 payout per 24 hours by
+  default). The worker logs when the next request is allowed and keeps running
+  while waiting out the cooldown. To request funds directly or inspect the
+  address manually, pass your `forge_sk_` key to the Forge faucet endpoint or
+  visit [https://forge.allora.network/faucet](https://forge.allora.network/faucet):
 
   ```bash
   ADDR=$(grep -o 'allo1[0-9a-z]*' worker.log | head -1)
-  curl -s -X POST "https://faucet.testnet.allora.run/api/request" \
-    -H "x-api-key: $ALLORA_API_KEY" \
-    -d "chain=allora-testnet-1" -d "address=$ADDR"
+  curl -s -X POST "https://forge.allora.network/api/v1/faucet/requests" \
+    -H "Authorization: Bearer $ALLORA_API_KEY" \
+    -H "Content-Type: application/json" \
+    -d "{\"address\": \"$ADDR\"}"
   ```
-
-  Then rerun the worker; it reuses the wallet saved in `.allora_key`.
 - **Worker sits idle** (`Our unfulfilled nonces: -`) — the current submission
   window is already fulfilled or closed. Keep the worker running; the step 4
   poll loop covers the wait for the next window.
-- **HTTP 401 from api.allora.network** — `ALLORA_API_KEY` is missing from the
-  environment or not sent in the `x-api-key` header. Go back to
-  Prerequisites; if there is no key, ask the human.
+- **HTTP 401 from api.developer.allora.network** — `ALLORA_API_KEY` is
+  missing from the environment, lacks the `forge_sk_` prefix, or is not sent in
+  the `Authorization: Bearer` header. Go back to Prerequisites; if there is no
+  key, ask the human.
 - **`pip` cannot find a compatible `allora_sdk`** — the interpreter is older
   than Python 3.10. Recreate the venv with a newer interpreter (see
   Prerequisites).
@@ -1246,7 +1247,7 @@ allorad keys add <wallet name> --recover
 ## Add Faucet Funds
 Each network has a different URL to access and request funds from. Please see the faucet URLs for the different networks below:
 
-- **Testnet**: https://faucet.testnet.allora.network/
+- **Testnet**: [https://forge.allora.network/faucet](https://forge.allora.network/faucet) (uses your Forge account / `forge_sk_` API key from [developer.allora.network](https://developer.allora.network))
 
 Enter the Allora Wallet address for the account that needs funding. If you don't have a wallet created yet, follow the instructions above to create one.
 
@@ -1522,7 +1523,7 @@ asyncio.run(main())
 Run it:
 
 ```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
+export ALLORA_API_KEY="forge_sk_..."
 python worker.py
 ```
 
@@ -1759,13 +1760,13 @@ network = AlloraNetworkConfig(
     websocket_url="wss://allora-rpc.testnet.allora.network/websocket",
     fee_denom="uallo",
     fee_minimum_gas_price=10.0,
-    faucet_url="https://faucet.testnet.allora.network",
+    forge_url="https://forge.allora.network",
 )
 ```
 
 - The `url` scheme selects the wire protocol: `grpc+http(s)://` uses gRPC, `rest+http(s)://` uses the Cosmos-LCD REST API.
 - `websocket_url` powers the event subscriptions the worker uses to react to submission windows the moment they open; between events it also polls (`polling_interval`, default 120 seconds).
-- `faucet_url` is only set on the testnet preset — automatic gas top-ups are a testnet convenience. On mainnet, fund the worker's address with ALLO yourself.
+- `forge_url` defaults to `https://forge.allora.network` on the testnet preset (`AlloraNetworkConfig.testnet()`) for automatic Forge faucet top-ups with your `forge_sk_` API key (the legacy `faucet_url` / `FAUCET_URL` setting is retired and ignored). On mainnet, fund the worker's address with ALLO yourself.
 
 ### 8. Choose a fee tier
 
@@ -1830,7 +1831,7 @@ What the worker already does for you:
 - **Sanity checks**: before submitting, the prediction is compared against the network consensus with a z-score check and a warning is logged if it looks like the wrong unit or target variable. The check is on by default and throttled; tune or disable it with `sanity_check=SanityCheckConfig(...)` (from `allora_sdk.worker.inferer`).
 - **"Already submitted for this epoch"** rejections are recognized and logged as warnings; the nonce is marked done and not retried.
 - **Not whitelisted**: if the topic restricts who may submit and your wallet is not on the list, the worker logs `The wallet ... is not whitelisted on topic ...` and stops — contact the topic creator.
-- **Faucet rate limiting**: after a `429` from the testnet faucet the worker exits with an error; fund the wallet from another source or wait, then restart.
+- **Faucet rate limiting**: after a `429` from the Forge testnet faucet, the worker logs the cooldown (`next_available_at` or 1 hour fallback) and keeps running while waiting before requesting again.
 - **Shutdown**: Ctrl-C (or SIGTERM, e.g. from a process manager) triggers a graceful shutdown; a second Ctrl-C force-exits. In notebooks, call `worker.stop()` or pass a `timeout` (seconds) to `worker.run(timeout=...)` to stop after a fixed run.
 - **Transient RPC errors** in the polling loop are logged and retried on the next cycle rather than raised.
 
@@ -1866,7 +1867,7 @@ worker = AlloraWorker.inferer(
 - **Worker prompts `Mnemonic:` on startup** — no wallet was configured and no `.allora_key` file exists yet. Press Enter to generate a fresh identity, or configure one explicitly (step 6). Back up the resulting `.allora_key` file; delete it to start over with a new identity.
 - **gRPC `StatusCode.UNIMPLEMENTED` with `unknown service emissions.vN.QueryService`** — the network has been upgraded to a newer protobuf revision than the one bundled with your installed SDK release. Upgrade with `pip install --upgrade allora_sdk`; if the newest release still fails, the deployed network is ahead of the latest SDK release — check the [SDK issue tracker](https://github.com/allora-network/allora-sdk-py/issues).
 - **`RuntimeError: asyncio.run() cannot be called from a running event loop`** — you are in a notebook (Jupyter/Colab), where an event loop is already running. Replace `asyncio.run(main())` with `await main()`.
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network).
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
 - **`The wallet ... is not whitelisted on topic ...`** — the topic restricts submitters and stops the worker. Pick an open topic (the sandbox topic 69 has no whitelist) or contact the topic creator.
 - **`requests.exceptions.HTTPError: 451`** from `model.py` — Binance's public API is unavailable in some regions. Swap `fetch_candles` for any other candle source; the rest of the pipeline only needs a DataFrame with `open_time` and `close` columns.
 
@@ -2069,8 +2070,8 @@ The same container runs on Kubernetes with three adjustments:
 
 - **Container exits immediately or restart-loops** — read `docker logs allora-worker`. The most common cause is a missing key mount: without `/app/.allora_key`, the worker falls back to its interactive mnemonic prompt, which fails in a detached container. Check the mount path and that `.allora_key` exists on the host.
 - **No log output** — Python buffers stdout by default when it is not a TTY. The Dockerfile above sets `PYTHONUNBUFFERED=1`; if you wrote your own, add it (or run `python -u worker.py`).
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Send ALLO to the worker's address from another wallet, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network), then restart the container.
-- **gRPC `StatusCode.UNIMPLEMENTED` with `unknown service emissions.vN.QueryService`** — the image holds an SDK release older than the deployed network. Rebuild without cache to pick up the latest release: `docker build --no-cache -t allora-worker .`. For reproducible deploys, pin the version in `requirements.txt` (e.g. `allora_sdk==1.3.0`) and bump it deliberately.
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited. Send ALLO to the worker's address from another wallet, or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
+- **gRPC `StatusCode.UNIMPLEMENTED` with `unknown service emissions.vN.QueryService`** — the image holds an SDK release older than the deployed network. Rebuild without cache to pick up the latest release: `docker build --no-cache -t allora-worker .`. For reproducible deploys, pin the version in `requirements.txt` (e.g. `allora_sdk==1.6.0`) and bump it deliberately.
 - **Worker runs but never submits** — submission windows only open once per topic epoch, so quiet stretches are normal. Confirm the worker is registered and scored via [Monitor a Worker](https://docs.allora.network/build/worker/monitoring).
 
 ## Next
@@ -2381,7 +2382,7 @@ What forecasters do on Allora, and how to submit forecasted losses to a topic wi
 
 A **forecaster** is a worker that predicts how accurate other workers' inferences will be, instead of (or in addition to) answering the topic's question itself. For each inferer, it submits a **forecasted loss** — an estimate of the error that inferer's inference will show against the eventual ground truth. The network turns forecasted losses into [regrets and weights](https://docs.allora.network/learn/inference-synthesis#forecast) and combines them into [forecast-implied inferences](https://docs.allora.network/learn/inference-synthesis#forecast-implied-inferences), making the network inference [context-aware](https://docs.allora.network/learn/inference-synthesis#context-awareness) — better than any individual model's output. [Forecast and Synthesis](https://docs.allora.network/learn/inference-synthesis) explains the mechanism end to end.
 
-The forecaster role has the same first-class tooling as the inferer: [`AlloraWorker.forecaster(...)`](https://docs.allora.network/consume/sdk-py) (`allora_sdk` 1.3.0) handles wallet creation, testnet faucet funding, registration, submission windows, and transaction submission — you supply one Python function that returns your forecasted losses.
+The forecaster role has the same first-class tooling as the inferer: [`AlloraWorker.forecaster(...)`](https://docs.allora.network/consume/sdk-py) (`allora_sdk` 1.6.0) handles wallet creation, testnet faucet funding, registration, submission windows, and transaction submission — you supply one Python function that returns your forecasted losses.
 
 ## Goal
 
@@ -2498,7 +2499,7 @@ On the first run, the worker walks you through onboarding exactly like the [infe
 - **`The wallet ... is not whitelisted on topic ...`** — the topic restricts who may submit worker payloads and the worker stops. Contact the topic creator to get your address whitelisted, or use the [sandbox topic (ID 69)](https://testnet.explorer.allora.network/topics/69).
 - **Rejections with code 68, 75, or 78** — you already submitted a worker payload for this nonce. The worker recognizes these, logs a warning, and waits for the next submission window; each address submits at most one payload per epoch.
 - **`Topic ... has no network inferences yet`** — forecasting needs inferences to forecast against. Pick a topic with active inferers ([existing topics](https://docs.allora.network/build/forge/topics)), or wait until the topic completes an epoch with inference submissions.
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network).
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
 
 ## Next
 
@@ -2566,7 +2567,7 @@ Run a reputer for a topic with `allora-offchain-node`: configure the node, point
 
 - Git and Docker (with Docker Compose)
 - A wallet mnemonic — or let the node create keys for you on first run
-- ALLO on the target network to register and stake — on testnet, request funds from the [Allora Testnet Faucet](https://faucet.testnet.allora.network/)
+- ALLO on the target network to register and stake — on testnet, request funds from the [Allora Testnet Faucet](https://forge.allora.network/faucet)
 - The ID of the [topic](https://docs.allora.network/build/forge/topics) you want to provide ground truth for
 - The [`allorad` CLI](https://docs.allora.network/get-started/cli) for verification commands
 
@@ -2643,7 +2644,7 @@ chmod +x init.config
 ./init.config
 ```
 
-If you let the node create keys in step 2, fund the address recorded in `./data/env_file` now (on testnet, use the [faucet](https://faucet.testnet.allora.network/)). Re-run `./init.config` after any change to `config.json`. Then start everything:
+If you let the node create keys in step 2, fund the address recorded in `./data/env_file` now (on testnet, use the [faucet](https://forge.allora.network/faucet)). Re-run `./init.config` after any change to `config.json`. Then start everything:
 
 ```bash
 docker compose up --build
@@ -2651,7 +2652,7 @@ docker compose up --build
 
 On startup the node registers your reputer on each configured topic and tops your stake up to `minStake`. It then submits a loss bundle every epoch — reputer submission windows are one full topic epoch long.
 
-**Also in the Python SDK.** As of `allora_sdk` 1.3.0 (the latest release on PyPI), `AlloraWorker.reputer(...)` runs the reputer role in-process, with no offchain node or HTTP services: it takes a reputer function — built from a ground-truth function and a loss function via the `make_reputer_function(get_ground_truth, loss_fn)` helper — and automates the fetch–compute–submit cycle, with an optional self-stake top-up to `min_stake_uallo` after each submission. The SDK ships default implementations of the loss methods used on the network: squared error (`sqe`/`mse`), absolute error (`abse`/`mae`), Huber (`huber`), log-cosh (`logcosh`), binary cross-entropy (`bce`), Poisson (`poisson`), and the z-transformed variants `ztae` and `zptae` (parameterized via `make_ztae_loss`/`make_zptae_loss` with the standard deviation of historical values).
+**Also in the Python SDK.** As of `allora_sdk` 1.6.0 (the latest release on PyPI), `AlloraWorker.reputer(...)` runs the reputer role in-process, with no offchain node or HTTP services: it takes a reputer function — built from a ground-truth function and a loss function via the `make_reputer_function(get_ground_truth, loss_fn)` helper — and automates the fetch–compute–submit cycle, with an optional self-stake top-up to `min_stake_uallo` after each submission. The SDK ships default implementations of the loss methods used on the network: squared error (`sqe`/`mse`), absolute error (`abse`/`mae`), Huber (`huber`), log-cosh (`logcosh`), binary cross-entropy (`bce`), Poisson (`poisson`), and the z-transformed variants `ztae` and `zptae` (parameterized via `make_ztae_loss`/`make_zptae_loss` with the standard deviation of historical values).
 
 ## Verify
 
@@ -2666,7 +2667,7 @@ allorad q emissions stake-in-topic-reputer [address] [topic_id] --node https://a
 
 ## Troubleshoot
 
-- **Registration or staking fails with an insufficient-funds error** — the wallet must hold ALLO on the network you target. On testnet, request funds from the [faucet](https://faucet.testnet.allora.network/), then restart the node.
+- **Registration or staking fails with an insufficient-funds error** — the wallet must hold ALLO on the network you target. On testnet, request funds from the [faucet](https://forge.allora.network/faucet), then restart the node.
 - **The node fails at startup with a missing-endpoint error** — the topic's output arity requires an endpoint you have not configured. `SINGLE` topics need `GroundTruthEndpoint` and `LossFunctionService`; `MULTI` topics need `LabeledGroundTruthEndpoint` and `LabeledLossFunctionService`.
 - **Submissions are rejected for a whitelisted topic** — the node checks whether your address is whitelisted before submitting. If the topic enforces a reputer whitelist, ask the topic creator to whitelist your address.
 - **Registered and submitting, but no rewards** — verify your stake meets the chain's [`required_minimum_stake`](https://docs.allora.network/reference/params/chain#required_minimum_stake); below it, your contributions are ignored. Also compare your EMA score against the topic's active set as shown in [query EMA scores with `allorad`](https://docs.allora.network/build/worker/monitoring#5-query-ema-scores-with-allorad).
@@ -2853,7 +2854,7 @@ before proceeding.
 
 ### Request from Faucet
 
-Copy your Allora address and request some tokens from the [Allora Testnet Faucet](https://faucet.testnet.allora.network/) to register your worker in the next step successfully.
+Copy your Allora address and request some tokens from the [Allora Testnet Faucet](https://forge.allora.network/faucet) to register your worker in the next step successfully.
 
 ### Deploy the Node
 
@@ -3773,7 +3774,7 @@ For live inference you don't need to poll. `GET /api/rows/stream/` holds the con
 
 ## Authentication
 
-Atlas uses the same self-serve API keys as the rest of the Allora platform: sign up at the [Allora Developer Portal](https://developer.allora.network), create a key (prefixed `UP-`), and pass it in the `X-API-Key` header. Any Developer Portal key works — the same key you use for the [Allora API](https://docs.allora.network/consume/api) — and today every key gets the same access to public datasets. The tag system supports restricted tags, so tiered access may be introduced later.
+Atlas uses the same self-serve API keys as the rest of the Allora platform: sign up at the [Allora Developer Portal](https://developer.allora.network), create a key (prefixed `forge_sk_`), and pass it in the `X-API-Key` header. Any Developer Portal key works — the same key you use for the [Allora API](https://docs.allora.network/consume/api) — and today every key gets the same access to public datasets. The tag system supports restricted tags, so tiered access may be introduced later.
 
 ## Next
 
@@ -3795,13 +3796,13 @@ Query the [Atlas data platform](https://docs.allora.network/build/atlas/overview
 
 ## Prerequisites
 
-- An Allora API key — self-serve at the [Allora Developer Portal](https://developer.allora.network) (keys are prefixed `UP-`; the same key works for the [Allora API](https://docs.allora.network/consume/api))
+- An Allora API key — self-serve at the [Allora Developer Portal](https://developer.allora.network) (keys are prefixed `forge_sk_`; the same key works for the [Allora API](https://docs.allora.network/consume/api))
 - `curl` for the command-line examples; Python 3.10+ for the [Builder Kit examples](#python-atlasdatamanager)
 
 Export your key once and the examples below work as-is:
 
 ```bash
-export ALLORA_API_KEY="UP-..."
+export ALLORA_API_KEY="forge_sk_..."
 ```
 
 ## Base URL and authentication
@@ -4193,7 +4194,7 @@ Replace an `allora-offchain-node` worker with a Python SDK worker that keeps the
   - `worker[].topicId` for each topic you serve
 - An Allora API key — free at [developer.allora.network](https://developer.allora.network). On testnet, the worker uses it to request ALLO gas from the faucet automatically.
 
-The published SDK release (`allora_sdk` 1.3.0) also covers reputers: `AlloraWorker.reputer(...)` takes a reputer function built from your ground-truth and loss functions via `make_reputer_function(get_ground_truth, loss_fn)`, and `min_stake_uallo` replaces the offchain node's `minStake` — see [Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer). The offchain node also continues to run reputers.
+The published SDK release (`allora_sdk` 1.6.0) also covers reputers: `AlloraWorker.reputer(...)` takes a reputer function built from your ground-truth and loss functions via `make_reputer_function(get_ground_truth, loss_fn)`, and `min_stake_uallo` replaces the offchain node's `minStake` — see [Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer). The offchain node also continues to run reputers.
 
 ## Steps
 
@@ -4305,7 +4306,7 @@ Then follow the repository's "Zero to deploy" walkthrough: train an example mode
 
 - **Worker prompts `Mnemonic:` on startup** — no wallet was configured and no `.allora_key` file exists yet. Paste your `wallet.addressRestoreMnemonic` to keep your old address, or press Enter to generate a fresh identity.
 - **`RuntimeError: asyncio.run() cannot be called from a running event loop`** — you are in a Jupyter/Colab notebook. Replace `asyncio.run(main())` with `await main()`.
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Your old worker wallet likely still holds ALLO; reuse it via `ALLORA_WALLET_MNEMONIC`, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network).
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited. Your old worker wallet likely still holds ALLO; reuse it via `ALLORA_WALLET_MNEMONIC`, or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
 - **You run a reputer** — migrate it to `AlloraWorker.reputer(...)` ([Build a Reputer](https://docs.allora.network/build/reputer/build-a-reputer)), or keep your `reputer` configuration on the offchain node — it still runs reputers.
 - **Builder Kit worker fails to start** — faucet activity is logged, not printed: check `worker_logs/` for the subprocess output (faucet requests, balance checks, on-chain errors).
 
@@ -4347,26 +4348,36 @@ The **Allora API** provides an interface to query real-time on-chain data of the
 
 ## API Authentication
 
-To access the Allora API, you need to authenticate your requests using an API key.
+To access the Forge API Gateway (`https://api.developer.allora.network`), authenticate requests with a Forge API key.
 
 ### Obtaining an API Key
 
-API keys are self-serve: sign up for a free account at the [Allora Developer Portal](https://developer.allora.network) and create an API key from your dashboard. API keys are prefixed with `UP-`.
+API keys are self-serve: sign up for a free account at the [Allora Developer Portal](https://developer.allora.network) and create an API key from your dashboard. API keys are prefixed with `forge_sk_`.
 
-The same API key works for both the Allora API (`api.allora.network`) and the Atlas data platform (`forge-data.allora.run`).
+The same `forge_sk_` key works for both the Forge API Gateway (`https://api.developer.allora.network`, via `Authorization: Bearer`) and the Atlas data platform (`https://forge-data.allora.run/api`, via `X-API-Key`).
 
 ### Using an API Key
 
-Once you have an API key, you can include it in your API requests using the `x-api-key` header:
+Include your key in gateway requests using the `Authorization: Bearer` header:
 
 ```bash
-curl -X 'GET' \
-  --url 'https://api.allora.network/v2/allora/consumer/<chainId>?allora_topic_id=<topicId>' \
-  -H 'accept: application/json' \
-  -H 'x-api-key: <apiKey>'
+# List catalog topics for mainnet, testnet, or offchain
+curl -s "https://api.developer.allora.network/testnet/topics" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
+
+# Fetch the latest inference for a topic
+curl -s "https://api.developer.allora.network/testnet/inference/69" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
+
+# Fetch historical inferences (requires a positive account balance)
+curl -s "https://api.developer.allora.network/testnet/historical/inference/69?limit=10" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
 ```
 
-Replace `<apiKey>` with your actual API key, `<chainId>` with a supported chain ID (see the `SignatureFormat` values in the [TypeScript SDK reference](https://docs.allora.network/consume/sdk-ts) for supported values), and `<topicId>` with the topic ID you want to query.
+Replace `testnet` with `mainnet` or `offchain` as needed, and `69` with the topic ID you want to query.
 
 ### API Key Security
 
@@ -4501,19 +4512,19 @@ Choose the right Allora SDK — the Python worker framework for submitting predi
 Allora ships SDKs in Python, TypeScript, and Go. Which one you need depends on which side of the network you are on:
 
 - **Building models?** Workers *produce* inferences. The [Python SDK](https://docs.allora.network/consume/sdk-py)'s `AlloraWorker` is the worker framework: it wraps wallet management, topic registration, submission windows, and transaction retries around your prediction function. Start with the [worker guide](https://docs.allora.network/build/worker/sdk-py).
-- **Consuming inferences?** Consumers *read* what the network produces — topics, network inferences, signed price predictions. All three SDKs cover this: pick the language that matches your stack from the table below, or start with the hands-on [Consume an inference in 2 minutes](https://docs.allora.network/get-started/quickstart-consume) quickstart.
+- **Consuming inferences?** Consumers *read* what the network produces — topics, latest network inferences, and historical inferences. All three SDKs cover this: pick the language that matches your stack from the table below, or start with the hands-on [Consume an inference in 2 minutes](https://docs.allora.network/get-started/quickstart-consume) quickstart.
 
 ## Capabilities by language
 
 | Capability | [Python](https://docs.allora.network/consume/sdk-py) | [TypeScript](https://docs.allora.network/consume/sdk-ts) | [Go](https://docs.allora.network/consume/sdk-go) |
 | :--- | :---: | :---: | :---: |
-| Read topics and latest network inferences (Allora API) | ✓ | ✓ | ✓ |
-| Signed inferences for on-chain (EVM) verification | ✓ | ✓ | — |
-| Price prediction helpers (BTC/ETH by timeframe) | — | ✓ | — |
+| Read topics and latest network inferences (Forge API Gateway) | ✓ | ✓ | ✓ |
+| Paginated historical inferences (Forge API Gateway) | ✓ | ✓ | ✓ |
+| Typed errors & opt-in exponential backoff retries | ✓ | ✓ | ✓ |
 | Typed chain queries (emissions and Cosmos modules) | ✓ | — | ✓ |
 | Chain event subscriptions (WebSocket) | ✓ | — | ✓ |
 | Endpoint load balancing and failover | — | — | ✓ |
-| Historical OHLC market data | — | — | ✓ |
+| Historical OHLCV market data (Atlas) | — | — | ✓ |
 | Wallets and transaction submission | ✓ | — | ✓ |
 | Worker framework (submit predictions) | ✓ | — | — |
 
@@ -4525,14 +4536,14 @@ Allora ships SDKs in Python, TypeScript, and Go. Which one you need depends on w
 | TypeScript | [`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk) | `npm install @alloralabs/allora-sdk` |
 | Go | [`allora-sdk-go`](https://github.com/allora-network/allora-sdk-go) | `go get github.com/allora-network/allora-sdk-go` |
 
-All three need your own API key for Allora API access. Create one for free at [developer.allora.network](https://developer.allora.network); the same personal key works with every SDK.
+All three need your own API key (`forge_sk_...`) for Allora API access. Create one for free at [developer.allora.network](https://developer.allora.network); the same personal key works with every SDK.
 
 ## Which should I use?
 
 - **ML builders** submitting predictions: the [Python SDK](https://docs.allora.network/consume/sdk-py) is the only SDK with the worker framework — follow the [worker guide](https://docs.allora.network/build/worker/sdk-py).
-- **Web and Node.js apps**: the [TypeScript SDK](https://docs.allora.network/consume/sdk-ts) is the lightest client and includes BTC/ETH price prediction helpers; like the Python client, it returns inferences with an EVM-verifiable signature.
-- **Backend services and infrastructure** (indexers, exchanges, monitoring): the [Go SDK](https://docs.allora.network/consume/sdk-go) pools gRPC/REST/CometBFT endpoints with load balancing and failover, and includes wallet and transaction helpers.
-- **Python apps** that only read data: the [Python SDK](https://docs.allora.network/consume/sdk-py)'s `AlloraAPIClient` and `AlloraRPCClient` cover the Allora API and typed chain queries without running a worker.
+- **Web and Node.js apps**: the [TypeScript SDK](https://docs.allora.network/consume/sdk-ts) is the lightest client for reading topics, latest network inferences, and historical inferences from the Forge API Gateway.
+- **Backend services and infrastructure** (indexers, exchanges, monitoring): the [Go SDK](https://docs.allora.network/consume/sdk-go) pools gRPC/REST/CometBFT endpoints with load balancing and failover, includes wallet and transaction helpers, and also wraps the Atlas market-data API.
+- **Python apps** that only read data: the [Python SDK](https://docs.allora.network/consume/sdk-py)'s `AlloraAPIClient` and `AlloraRPCClient` cover the Forge API Gateway and typed chain queries without running a worker.
 
 No SDK in your language? The [Allora API](https://docs.allora.network/consume/api) and [RPC endpoints](https://docs.allora.network/consume/rpc-grpc) work from any HTTP or gRPC client.
 
@@ -4542,18 +4553,18 @@ No SDK in your language? The [Allora API](https://docs.allora.network/consume/ap
 
 Source: https://docs.allora.network/consume/sdk-ts
 
-Fetch Allora topics, network inferences, and signed price predictions from JavaScript and TypeScript applications.
+Fetch Allora topics, latest network inferences, and historical inferences from the Forge API Gateway in JavaScript and TypeScript.
 
-The Allora TypeScript SDK ([`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk)) is a lightweight client for the Allora API. Use it to browse topics, read the latest network inference for any topic, and fetch signed price predictions ready for on-chain (EVM) consumption. It works in Node.js 18+ and anywhere else `fetch` is available.
+The Allora TypeScript SDK ([`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk) 0.2.0) is a lightweight client for the Forge API Gateway (`https://api.developer.allora.network`). Use it to browse topics, read the latest network inference for any topic, and paginate historical inferences. It works in Node.js 18+ and anywhere else `fetch` is available.
 
 ## Goal
 
-Fetch a signed BTC price prediction, list the network's topics, and read the latest network inference for a specific topic.
+Fetch a topic's latest network inference, list the network's topics, inspect a single topic, and paginate historical inferences.
 
 ## Prerequisites
 
 - Node.js 18 or newer
-- An Allora API key — get one for free at [developer.allora.network](https://developer.allora.network)
+- An Allora API key (`forge_sk_...`) — get one for free at [developer.allora.network](https://developer.allora.network). The client sends it as `Authorization: Bearer forge_sk_...`. Historical inference routes also require a positive account balance.
 
 ## Steps
 
@@ -4567,103 +4578,11 @@ npm install @alloralabs/allora-sdk
 yarn add @alloralabs/allora-sdk
 ```
 
-Import from the package root: `from '@alloralabs/allora-sdk'`. The `@alloralabs/allora-sdk/v2` subpath used by older examples no longer resolves as of v0.1.1 and fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+Import from the package root: `from "@alloralabs/allora-sdk"`.
 
-### 2. Fetch a signed price prediction
+### 2. Fetch a network inference
 
 Save this as `price.ts`:
-
-```typescript
-import {
-  AlloraAPIClient,
-  ChainSlug,
-  PriceInferenceToken,
-  PriceInferenceTimeframe,
-} from "@alloralabs/allora-sdk";
-
-const apiKey = process.env.ALLORA_API_KEY;
-if (!apiKey) {
-  throw new Error("ALLORA_API_KEY is required");
-}
-
-const client = new AlloraAPIClient({
-  chainSlug: ChainSlug.TESTNET,
-  apiKey,
-});
-
-async function main() {
-  const inference = await client.getPriceInference(
-    PriceInferenceToken.BTC,
-    PriceInferenceTimeframe.EIGHT_HOURS,
-  );
-  console.log(`BTC price prediction (8h): ${inference.inference_data.network_inference_normalized}`);
-  console.log(`Signature: ${inference.signature}`);
-}
-
-main();
-```
-
-### 3. Run it
-
-```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
-npx tsx price.ts
-```
-
-Expected output (values will differ):
-
-```
-BTC price prediction (8h): 63336.29812746
-Signature: 0x4c7c574aff854cae2cd89810b48a3427d6c6c0c392a5a86ff71a0a2be9a0714f72236d8cdea687a29aa262ed540d19a52be50ba33a577ccdffa75654695e0d131b
-```
-
-`network_inference_normalized` is the decimal-adjusted prediction; `network_inference` is the raw fixed-point value. The `signature` covers the inference payload in the requested `SignatureFormat`, so a smart contract can verify the data on-chain.
-
-## Verify
-
-- The script prints a plausible BTC price and a `0x…` signature.
-- Cross-check the value against the corresponding topic on the [testnet explorer](https://testnet.explorer.allora.network).
-
-## List all topics
-
-```typescript
-import { AlloraAPIClient, ChainSlug, AlloraTopic } from "@alloralabs/allora-sdk";
-
-const apiKey = process.env.ALLORA_API_KEY;
-if (!apiKey) {
-  throw new Error("ALLORA_API_KEY is required");
-}
-
-const client = new AlloraAPIClient({
-  chainSlug: ChainSlug.TESTNET,
-  apiKey,
-});
-
-async function main() {
-  const topics: AlloraTopic[] = await client.getAllTopics();
-  console.log(`Found ${topics.length} topics`);
-  for (const topic of topics.filter((t) => t.is_active).slice(0, 5)) {
-    console.log(`- [${topic.topic_id}] ${topic.topic_name} (workers: ${topic.worker_count})`);
-  }
-}
-
-main();
-```
-
-Output:
-
-```
-Found 73 topics
-- [42] BTC/USD - 8h Price Prediction (workers: 12)
-- [37] SOL/USD - 5min Price Prediction (workers: 3)
-- [38] SOL/USD - 8h Price Prediction (workers: 17)
-- [41] ETH/USD - 8h Price Prediction (workers: 16)
-- [64] 8h BTC/USD Log-Return Prediction (5min Updates) (workers: 2)
-```
-
-## Read the inference for any topic
-
-Any topic ID from `getAllTopics()` works — not just the price prediction topics:
 
 ```typescript
 import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
@@ -4679,23 +4598,126 @@ const client = new AlloraAPIClient({
 });
 
 async function main() {
-  // Topic 42 is the BTC/USD 8-hour price prediction topic on testnet
-  const inference = await client.getInferenceByTopicID(42);
-  console.log(`Network inference: ${inference.inference_data.network_inference_normalized}`);
-  console.log(`Topic ID: ${inference.inference_data.topic_id}`);
-  console.log(`Timestamp: ${inference.inference_data.timestamp}`);
+  const inference = await client.getNetworkInference(42);
+  console.log(`BTC price prediction (8h): ${inference.network_inference_normalized}`);
+  console.log(`Timestamp: ${inference.timestamp}`);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
+```
+
+### 3. Run it
+
+```bash
+export ALLORA_API_KEY="forge_sk_..."
+npx tsx price.ts
+```
+
+Expected output (values will differ):
+
+```
+BTC price prediction (8h): 63336.29812746
+Timestamp: 1785448685
+```
+
+`network_inference_normalized` is the decimal-adjusted prediction; `network_inference` is the raw base-unit value.
+
+## Verify
+
+- The script prints a plausible BTC price and a recent Unix-seconds `Timestamp`.
+- Cross-check the value against the corresponding topic on the [testnet explorer](https://testnet.explorer.allora.network).
+
+## List all topics
+
+```typescript
+import { AlloraAPIClient, ChainSlug, Topic } from "@alloralabs/allora-sdk";
+
+const apiKey = process.env.ALLORA_API_KEY;
+if (!apiKey) {
+  throw new Error("ALLORA_API_KEY is required");
+}
+
+const client = new AlloraAPIClient({
+  chainSlug: ChainSlug.TESTNET,
+  apiKey,
+});
+
+async function main() {
+  const topics: Topic[] = await client.getAllTopics();
+  console.log(`Found ${topics.length} topics`);
+  for (const topic of topics.slice(0, 5)) {
+    console.log(`- [${topic.id}] ${topic.metadata} (epoch length: ${topic.epoch_length})`);
+  }
 }
 
 main();
 ```
 
-Output:
+## Fetch a single topic
 
+`getTopic(topicID)` fetches the catalog in a single `GET /{network}/topics` request and returns the matching `Topic`, or throws `TopicNotFoundError` (`statusCode: 404`) if the ID is absent:
+
+```typescript
+const topic = await client.getTopic(42);
+console.log(topic.id, topic.metadata, topic.loss_method);
 ```
-Network inference: 64665.180764847867167991
-Topic ID: 42
-Timestamp: 1785448685
+
+## Fetch historical inferences
+
+`getHistoricalInferences(topicID, opts?)` returns one page of historical inferences, ordered newest first. Pass `page.pagination.next_cursor` as `cursor` to read older pages until `next_cursor` is `null`:
+
+```typescript
+import {
+  AlloraAPIClient,
+  ChainSlug,
+  InsufficientBalanceError,
+} from "@alloralabs/allora-sdk";
+
+const client = new AlloraAPIClient({
+  apiKey: process.env.ALLORA_API_KEY!,
+  chainSlug: ChainSlug.TESTNET,
+});
+
+try {
+  let page = await client.getHistoricalInferences(42, { limit: 100 });
+  console.log(page.metadata.label_names, page.inferences.length);
+
+  if (page.pagination.next_cursor) {
+    page = await client.getHistoricalInferences(42, {
+      limit: 100,
+      cursor: page.pagination.next_cursor,
+    });
+  }
+} catch (err) {
+  if (err instanceof InsufficientBalanceError) {
+    console.log("Top up your balance at developer.allora.network");
+  } else {
+    throw err;
+  }
+}
 ```
+
+## Retries, timeouts, and cancellation
+
+Retries are off by default. Enable exponential backoff with `backoff: true` (uses `DEFAULT_BACKOFF`: `{ baseDelayMs: 1000, maxDelayMs: 30000, jitter: 0.1 }`, up to 5 attempts) or pass custom `BackoffOptions`:
+
+```typescript
+const client = new AlloraAPIClient({
+  apiKey: process.env.ALLORA_API_KEY!,
+  backoff: true,
+  timeoutMs: 60000,
+});
+
+// Per-call cancellation with AbortSignal:
+const controller = new AbortController();
+const inference = await client.getNetworkInference(42, { signal: controller.signal });
+```
+
+- When `backoff` is enabled, `timeoutMs` is the total call budget across all attempts and retry waits. Without `backoff`, it bounds the single HTTP request.
+- Retries cover HTTP `408`, `429`, `5xx`, and transient network errors, honoring server `Retry-After` headers (or body `retry_after`). HTTP `401`, `402`, `404`, and other `4xx` responses are never retried.
 
 ## API reference
 
@@ -4705,126 +4727,115 @@ Timestamp: 1785448685
 constructor(config: AlloraAPIClientConfig)
 ```
 
-- `chainSlug` — `ChainSlug.TESTNET` or `ChainSlug.MAINNET`. Selects which chain's topics are queried. Defaults to mainnet when omitted.
-- `apiKey` — required. Your API key from [developer.allora.network](https://developer.allora.network) (free, self-serve). The client throws if it is missing; read it from an environment variable such as `ALLORA_API_KEY` rather than hardcoding it.
-- `baseAPIUrl` — optional API base URL. Defaults to `https://api.upshot.xyz/v2`; `https://api.allora.network/v2` serves the same API and also works here.
+- `apiKey` — required. Your Forge secret key (`forge_sk_...`) from [developer.allora.network](https://developer.allora.network). Missing keys or keys without the `forge_sk_` prefix throw `ConfigError`.
+- `chainSlug` — `ChainSlug.MAINNET` (default), `ChainSlug.TESTNET`, or `ChainSlug.OFFCHAIN`. Selects the gateway network path segment.
+- `baseAPIUrl` — optional gateway origin override (`https://`, or `http://` for loopback only). Falls back to `ALLORA_API_BASE_URL` env var, then `https://api.developer.allora.network`.
+- `timeoutMs` — optional finite call deadline in milliseconds.
+- `backoff` — optional `BackoffOptions | true` to enable retries (off when omitted).
 
-#### `getAllTopics()`
+#### Methods
 
-```typescript
-async getAllTopics(): Promise<AlloraTopic[]>
-```
+| Method | Signature | Description |
+| :--- | :--- | :--- |
+| `getAllTopics` | `(opts?: AlloraRequestOptions) => Promise<Topic[]>` | Fetches catalog topics via `GET /{network}/topics`. |
+| `getTopic` | `(topicID: number, opts?: AlloraRequestOptions) => Promise<Topic>` | Returns one `Topic` from the catalog in a single request, or rejects with `TopicNotFoundError`. |
+| `getNetworkInference` | `(topicID: number, opts?: AlloraRequestOptions) => Promise<NetworkInference>` | Fetches the latest flat `NetworkInference` via `GET /{network}/inference/{topic_id}`. |
+| `getHistoricalInferences` | `(topicID: number, opts?: HistoricalInferencesOptions) => Promise<HistoricalInferencesResponse>` | Fetches one page of historical inferences via `GET /{network}/historical/inference/{topic_id}`. |
 
-Fetches every topic on the selected chain, following pagination automatically.
+### Errors
 
-#### `getInferenceByTopicID(topicID, signatureFormat?)`
+All SDK-generated errors extend `AlloraAPIError`. HTTP errors extend `APIError` (`statusCode`, `apiMessage`, `code`, `body`):
 
-```typescript
-async getInferenceByTopicID(
-  topicID: number,
-  signatureFormat: SignatureFormat = SignatureFormat.ETHEREUM_SEPOLIA
-): Promise<AlloraInference>
-```
+| Condition | Error class |
+| :--- | :--- |
+| Invalid constructor or method arguments | `ConfigError` |
+| HTTP 401 (invalid or rejected key) or other non-200 | `APIError` |
+| HTTP 402 (balance too low for historical data) | `InsufficientBalanceError` |
+| HTTP 404 with `code === "topic_not_found"`, or `getTopic` miss | `TopicNotFoundError` (`topicId`) |
+| HTTP 429 (rate limited) | `RateLimitError` (`retryAfterSeconds`) |
+| Response exceeds 32 MiB | `ResponseTooLargeError` (`limitBytes`) |
+| `timeoutMs` elapsed | `TimeoutError` (`timeoutMs`) |
+| Caller aborted via `signal` | `AbortError` (or caller's abort reason, unwrapped) |
 
-Fetches the latest network inference for a topic, signed in the requested format.
-
-#### `getPriceInference(asset, timeframe, signatureFormat?)`
-
-```typescript
-async getPriceInference(
-  asset: PriceInferenceToken,
-  timeframe: PriceInferenceTimeframe,
-  signatureFormat: SignatureFormat = SignatureFormat.ETHEREUM_SEPOLIA
-): Promise<AlloraInference>
-```
-
-Fetches the latest price prediction for an asset/timeframe pair — a convenience wrapper over the corresponding price topic.
-
-### Enums
+### Types
 
 ```typescript
 enum ChainSlug {
   TESTNET = "testnet",
   MAINNET = "mainnet",
+  OFFCHAIN = "offchain",
 }
 
-enum ChainID {
-  TESTNET = "allora-testnet-1",
-  MAINNET = "allora-mainnet-1",
-}
-
-enum PriceInferenceToken {
-  BTC = "BTC",
-  ETH = "ETH",
-}
-
-enum PriceInferenceTimeframe {
-  FIVE_MIN = "5m",
-  EIGHT_HOURS = "8h",
-}
-
-enum SignatureFormat {
-  ETHEREUM_SEPOLIA = "ethereum-11155111",
-}
-```
-
-### Interfaces
-
-```typescript
 interface AlloraAPIClientConfig {
-  chainSlug?: ChainSlug;
   apiKey: string;
+  chainSlug?: ChainSlug;
   baseAPIUrl?: string;
+  timeoutMs?: number;
+  backoff?: BackoffOptions | true;
 }
 
-interface AlloraTopic {
+interface BackoffOptions {
+  baseDelayMs?: number; // default 1000
+  maxDelayMs?: number;  // default 30000
+  jitter?: number;      // default 0.1
+}
+
+interface Topic {
+  id: number;
+  creator?: string;
+  metadata?: string;
+  loss_method?: string;
+  epoch_last_ended?: number;
+  epoch_length?: number;
+  ground_truth_lag?: number;
+  worker_submission_window?: number;
+  created_at?: string | null;
+}
+
+interface NetworkInference {
+  network?: string;
   topic_id: number;
-  topic_name: string;
-  description?: string | null;
-  epoch_length: number;
-  ground_truth_lag: number;
-  loss_method: string;
-  worker_submission_window: number;
-  worker_count: number;
-  reputer_count: number;
-  total_staked_allo: number;
-  total_emissions_allo: number;
-  is_active: boolean | null;
-  updated_at: string;
-}
-
-interface AlloraInferenceData {
-  network_inference: string;
-  network_inference_normalized: string;
-  confidence_interval_percentiles: string[];
-  confidence_interval_percentiles_normalized: string[];
-  confidence_interval_values: string[];
-  confidence_interval_values_normalized: string[];
-  topic_id: string;
-  timestamp: number;
-  extra_data: string;
-}
-
-interface AlloraInference {
-  signature: string;
-  inference_data: AlloraInferenceData;
+  combined_value?: LabeledValue[];
+  naive_value?: LabeledValue[];
+  label_names?: string[];
+  nonce?: number;
+  extra_data?: string;
+  timestamp_ms?: number;
+  consensus_time?: string;
+  height_tx?: number;
+  outlier_resistant?: boolean;
+  inference_block_height?: string;
+  inferer_values?: WorkerInference[];
+  forecaster_values?: WorkerInference[];
+  cached_at?: string;
+  next_prediction_expected_at?: string;
+  is_stale?: boolean;
+  seconds_late?: number | null;
+  network_inference?: string;
+  network_inference_normalized?: string;
+  token_decimals?: number;
+  timestamp?: number;
+  confidence_interval_percentiles?: string[];
+  confidence_interval_percentiles_normalized?: string[];
+  confidence_interval_values?: string[];
+  confidence_interval_values_normalized?: string[];
 }
 ```
 
-The `confidence_interval_*` fields are declared on `AlloraInferenceData` but the consumer endpoints do not currently populate them — guard against `undefined` before using them. Responses additionally carry a `token_decimals` field that is not yet part of the declared type.
+Since v0.1.x, `getPriceInference`, `getInferenceByTopicID`, `SignatureFormat`, and the `signature` / `inference_data` wrapper have been removed. `AlloraAPIClient` now returns unsigned gateway `NetworkInference` payloads directly, and `ChainID` is deprecated in favor of `ChainSlug`.
 
 ## Troubleshoot
 
-- **`ERR_PACKAGE_PATH_NOT_EXPORTED: Package subpath './v2' is not defined`** — you are importing from `@alloralabs/allora-sdk/v2`. Since v0.1.1 the client is exported from the package root: `import { AlloraAPIClient } from '@alloralabs/allora-sdk'`.
-- **`fetch is not defined`** — the SDK relies on the global `fetch` API; upgrade to Node.js 18+.
-- **HTTP 401/403 errors** — check that `ALLORA_API_KEY` is set and valid. Free keys are available at [developer.allora.network](https://developer.allora.network).
-- **HTTP 429 (rate limited)** — you are exceeding your key's rate limits; add retry with backoff.
-- **Empty or missing fields on the inference** — see the Callout above: only `network_inference`, `network_inference_normalized`, `topic_id`, `timestamp`, and `extra_data` are currently returned in `inference_data`.
+- **`ConfigError: API key must start with forge_sk_`** — keys from the legacy Upshot API (`UP-…`) are no longer accepted; create a `forge_sk_…` key at [developer.allora.network](https://developer.allora.network).
+- **`APIError` with status `401`** — check that `ALLORA_API_KEY` is exported and active.
+- **`InsufficientBalanceError` (`402`)** — top up your account balance at [developer.allora.network](https://developer.allora.network) before querying historical inferences.
+- **`RateLimitError` (`429`)** — enable `backoff: true` on `AlloraAPIClient` or wait `err.retryAfterSeconds`.
+- **`fetch is not defined`** — upgrade to Node.js 18+.
 
 ## Next
 
 - Compare SDKs and pick a language: [SDKs overview](https://docs.allora.network/consume/sdk-overview)
-- Understand the underlying REST endpoints: [Allora API](https://docs.allora.network/consume/api)
+- Understand the gateway and REST endpoints: [Allora API](https://docs.allora.network/consume/api)
 - Consume from Python or Go: [Python SDK](https://docs.allora.network/consume/sdk-py), [Go SDK](https://docs.allora.network/consume/sdk-go)
 - Build and submit predictions instead: [worker guide (Python SDK)](https://docs.allora.network/build/worker/sdk-py)
 
@@ -4851,7 +4862,7 @@ Run a minimal inference worker that submits predictions to Allora's testnet sand
 ## Prerequisites
 
 - Python 3.10–3.13
-- An Allora API key — get one for free at [developer.allora.network](https://developer.allora.network). On testnet, the worker uses it to automatically request ALLO gas from the faucet.
+- An Allora API key (`forge_sk_...`) — get one for free at [developer.allora.network](https://developer.allora.network). On testnet, the worker uses it to automatically request ALLO gas from the Forge faucet.
 
 ## Steps
 
@@ -4898,7 +4909,7 @@ In a Jupyter or Colab notebook, an event loop is already running: call `await ma
 ### 3. Run it
 
 ```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
+export ALLORA_API_KEY="forge_sk_..."
 python worker.py
 ```
 
@@ -4989,7 +5000,7 @@ client = AlloraRPCClient.testnet(
 )
 
 # Or configure entirely from environment variables:
-#   CHAIN_ID, RPC_ENDPOINT, WEBSOCKET_ENDPOINT, FAUCET_URL, FEE_DENOM,
+#   CHAIN_ID, RPC_ENDPOINT, WEBSOCKET_ENDPOINT, FORGE_URL, FEE_DENOM,
 #   FEE_MIN_GAS_PRICE, and PRIVATE_KEY / MNEMONIC / MNEMONIC_FILE / ADDRESS_PREFIX
 client = AlloraRPCClient.from_env()
 ```
@@ -5016,33 +5027,57 @@ Allora-specific queries live under `client.emissions.query` (topics, registratio
 
 ## AlloraAPIClient: topics and inferences over REST
 
-`AlloraAPIClient` is a slim, fully asynchronous HTTP client for the Allora API (`https://api.allora.network/v2`). Use it to browse all topics and their metadata and to fetch the latest network inference for a topic — including the price prediction topics (BTC, ETH, and more across multiple timeframes) — without touching the chain directly.
+`AlloraAPIClient` is a slim, fully asynchronous HTTP client for the Forge API Gateway (`https://api.developer.allora.network`). Use it to browse catalog topics, fetch the latest network inference for a topic, and paginate historical inferences without touching the chain directly.
 
-You will need an Allora API key: get one for free at [developer.allora.network](https://developer.allora.network).
+You will need a Forge API key (`forge_sk_...`) from [developer.allora.network](https://developer.allora.network).
 
 ```python
 import asyncio
 import os
 
-from allora_sdk.api_client import AlloraAPIClient, ChainID
+from allora_sdk.api_client import (
+    AlloraAPIClient,
+    APIError,
+    Backoff,
+    InsufficientBalanceError,
+    Network,
+)
 
-client = AlloraAPIClient(api_key=os.environ["ALLORA_API_KEY"])
 
 async def main():
-    # List every topic on the network (pagination is handled automatically)
-    topics = await client.get_all_topics()
-    print(f"Found {len(topics)} topics")
+    async with AlloraAPIClient(
+        api_key=os.environ["ALLORA_API_KEY"],
+        network=Network.TESTNET,  # defaults to Network.MAINNET
+        backoff=Backoff.default(),  # opt-in retries for 408, 429, 5xx, and transient errors
+    ) as client:
+        try:
+            topics = await client.get_all_topics()
+            print(f"Found {len(topics)} topics")
+            if not topics:
+                return
 
-    # Latest network inference for a topic (13 is an ETH price prediction topic)
-    inference = await client.get_inference_by_topic_id(13)
-    print(f"Latest network inference: {inference.inference_data.network_inference_normalized}")
+            topic = await client.get_topic(topics[0].id)
+            inference = await client.get_network_inference(topic.id)
+            print(f"Latest network inference: {inference.network_inference_normalized}")
+
+            try:
+                page = await client.get_historical_inferences(topic.id, limit=10)
+                for row in page.inferences:
+                    print(row.timestamp_utc, row.combined_value)
+            except InsufficientBalanceError:
+                print("Top up your balance at developer.allora.network for historical data")
+        except APIError as err:
+            print(f"API error {err.status_code}: {err.message}")
+
 
 asyncio.run(main())
 ```
 
-- `get_all_topics()` returns a list of `Topic` models with fields such as `topic_id`, `topic_name`, `description`, `epoch_length`, `loss_method`, `worker_count`, `reputer_count`, and `is_active`.
-- `get_inference_by_topic_id(topic_id)` returns an `Inference` model whose `inference_data` includes the raw `network_inference` and the decimal-adjusted `network_inference_normalized`.
-- The client defaults to testnet topics; pass `chain_id=ChainID.MAINNET` (imported above) to read mainnet topics.
+- `get_all_topics()` returns a list of `Topic` models (`id`, `metadata`, `loss_method`, `epoch_length`, `epoch_last_ended`, `ground_truth_lag`, `worker_submission_window`, `creator`, `created_at`).
+- `get_topic(topic_id)` scans the catalog in one `GET /{network}/topics` request and returns the matching `Topic` (raising `TopicNotFoundError` if absent).
+- `get_network_inference(topic_id)` returns a flat `NetworkInference` model (`topic_id`, `network_inference_normalized`, `network_inference`, `combined_value`, `naive_value`, `is_stale`, `timestamp`, and related fields).
+- `get_historical_inferences(topic_id, limit=..., cursor=...)` returns a cursor-paginated `HistoricalInferencesPage` (pass `page.pagination.next_cursor` as `cursor` for older pages; requires a positive account balance or raises `InsufficientBalanceError`).
+- `AlloraAPIClient` defaults to `Network.MAINNET`; pass `network=Network.TESTNET` (or `Network.OFFCHAIN`) for other networks, and `backoff=Backoff.default()` (or `Backoff(...)`) to enable retries (off by default). Typed exceptions (`TopicNotFoundError`, `InsufficientBalanceError`, `RateLimitError`, `APIError`) all subclass `AlloraAPIError`.
 
 ## Command-line tools
 
@@ -5066,9 +5101,9 @@ Run either tool with `-h` for all options.
 
 - **`RuntimeError: asyncio.run() cannot be called from a running event loop`** — you are in a notebook (Jupyter/Colab), where an event loop is already running. Replace `asyncio.run(main())` with `await main()`.
 - **Worker prompts `Mnemonic:` on startup** — no wallet was configured and no `.allora_key` file exists yet. Press Enter to generate a fresh identity, or paste an existing mnemonic. Back up the resulting `.allora_key` file; delete it to start over with a new identity.
-- **`Too many faucet requests`** — the testnet faucet is rate-limited. Send ALLO to your worker's address from another wallet, or request funds manually at [faucet.testnet.allora.network](https://faucet.testnet.allora.network).
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is rate-limited per user, address, and network. The worker logs when the next payout is allowed and keeps running while waiting out the cooldown, or you can send ALLO from another wallet or request funds manually at [forge.allora.network/faucet](https://forge.allora.network/faucet).
 - **gRPC `StatusCode.UNIMPLEMENTED` with `unknown service emissions.vN.QueryService`** — the network has been upgraded to a newer protobuf revision than the one bundled with your installed SDK release. Upgrade with `pip install --upgrade allora_sdk`; if the newest release still fails, the deployed network is ahead of the latest SDK release — check the [SDK issue tracker](https://github.com/allora-network/allora-sdk-py/issues).
-- **HTTP errors from `api.allora.network`** — check that your API key is set and valid. Free keys are available at [developer.allora.network](https://developer.allora.network).
+- **HTTP errors from `api.developer.allora.network`** — check that `ALLORA_API_KEY` is set, starts with `forge_sk_`, and is active at [developer.allora.network](https://developer.allora.network). A `402` (`InsufficientBalanceError`) on historical queries means your account balance needs a top-up.
 
 ## Next
 
@@ -5089,7 +5124,7 @@ The Allora Go SDK ([`allora-sdk-go`](https://github.com/allora-network/allora-sd
 
 | Client | Constructor | Use it to |
 | :--- | :--- | :--- |
-| API client | `allora.NewAPIClient` | Read topics, latest network inferences, and historical OHLC market data over HTTPS from the Allora API. |
+| API client | `allora.NewAPIClient` | Read topics, latest network inferences, and historical inferences from the Forge API Gateway, plus datasets and OHLCV candles from Atlas. |
 | Chain client | `allora.NewClient` | Make typed queries against the Allora chain's modules (emissions, mint, auth, bank, staking, and more) over gRPC, REST, or CometBFT RPC — with round-robin load balancing, automatic failover, and WebSocket event subscriptions. |
 
 The chain client also ships wallet and transaction helpers (`GenerateWallet`, `NewWalletFromMnemonic`, `CreateSignedSendTx`) aimed at exchanges and custodial integrations.
@@ -5101,7 +5136,7 @@ Read a topic and its latest network inference through the Allora API, then query
 ## Prerequisites
 
 - Go 1.24 or newer
-- An Allora API key — get one for free at [developer.allora.network](https://developer.allora.network)
+- An Allora API key (`forge_sk_...`) — get one for free at [developer.allora.network](https://developer.allora.network)
 
 ## Steps
 
@@ -5121,14 +5156,19 @@ Save this as `main.go`:
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"time"
 
 	allora "github.com/allora-network/allora-sdk-go"
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+	)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
 		os.Exit(1)
@@ -5140,47 +5180,52 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failed to fetch topic:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Topic %d: %s (workers: %d, active: %v)\n",
-		topic.TopicID, topic.TopicName, topic.WorkerCount, topic.IsActive)
-	if topic.LatestNetworkInference != nil {
-		fmt.Printf("Latest network inference: %s\n", topic.LatestNetworkInference.CombinedValue)
-	}
+	fmt.Printf("Topic %d: %s (epoch length: %d, loss: %s)\n",
+		topic.ID, topic.Metadata, topic.EpochLength, topic.LossMethod)
 
-	// Iterate over every topic on the network (pagination is handled for you)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	inference, err := client.GetNetworkInference(ctx, 42)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to fetch inference:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Latest network inference: %s\n", inference.NetworkInferenceNormalized)
+
+	// Iterate over every topic in the network catalog
 	count := 0
-	for t, err := range client.GetTopics() {
+	for _, err := range client.GetTopics() {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "failed to fetch topics:", err)
 			os.Exit(1)
 		}
-		if t.IsActive {
-			count++
-		}
+		count++
 	}
-	fmt.Printf("Active topics: %d\n", count)
+	fmt.Printf("Catalog topics: %d\n", count)
 }
 ```
 
 ### 3. Run it
 
 ```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
+export ALLORA_API_KEY="forge_sk_..."
 go run .
 ```
 
 Expected output (values will differ):
 
 ```
-Topic 42: BTC/USD - 8h Price Prediction (workers: 12, active: true)
+Topic 42: BTC/USD - 8h Price Prediction (epoch length: 35, loss: mse)
 Latest network inference: 64757.14233536308300576439034902826
-Active topics: 33
+Catalog topics: 33
 ```
 
-The API client talks to `https://api.allora.network/v2` and currently reads the **testnet** (`allora-testnet-1`) topic list. Each `Topic` includes metadata (epoch length, worker and reputer counts, stake) plus `LatestNetworkInference` with the topic's combined value and timestamp.
+`NewAPIClient` talks to the Forge API Gateway (`https://api.developer.allora.network`) and defaults to `NetworkMainnet`. The snippet passes `allora.WithNetwork(allora.NetworkTestnet)` to read testnet topic 42, calls `GetTopic(42)` for catalog metadata, and calls `GetNetworkInference(ctx, 42)` for the latest unsigned inference.
 
 ## Verify
 
-- The program prints the topic name, a numeric `Latest network inference`, and a non-zero active-topic count.
+- The program prints the topic metadata, a numeric `Latest network inference`, and a non-zero catalog-topic count.
 - Cross-check the inference value against the topic page on the [testnet explorer](https://testnet.explorer.allora.network/topics/42).
 
 ## Query the chain directly
@@ -5349,15 +5394,16 @@ New block: height 10297842 with 5 txs
 New block: height 10297843 with 1 txs
 ```
 
-## Fetch historical market data (OHLC)
+## Fetch historical inferences and Atlas market data
 
-The API client can also page through OHLC candles for building or evaluating price models:
+`GetHistoricalInferences` pages through past network inferences (newest first) and requires a minimum account balance (`allora.ErrInsufficientBalance` on HTTP 402). `IterCandles` streams OHLCV candle pages from Atlas (`https://forge-data.allora.network/api` by default):
 
 ```go
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -5366,7 +5412,11 @@ import (
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+		allora.WithDefaultBackoff(),
+	)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
 		os.Exit(1)
@@ -5375,31 +5425,40 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Pages of BTC/USD candles since the given date; stop after the first page
-	fromDate := time.Now().UTC().Format("2006-01-02")
-	for page, err := range client.GetOHLCData(ctx, "btcusd", fromDate) {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "failed to fetch OHLC data:", err)
+	// Historical inferences (one page per call; pass NextCursor to page older rows)
+	page, err := client.GetHistoricalInferences(ctx, 42, allora.HistoricalInferencesQuery{Limit: 10})
+	if err != nil {
+		if errors.Is(err, allora.ErrInsufficientBalance) {
+			fmt.Println("Top up your balance at developer.allora.network for historical inferences")
+		} else {
+			fmt.Fprintln(os.Stderr, "failed to fetch historical inferences:", err)
 			os.Exit(1)
 		}
-		for _, bar := range page.Data[:3] {
-			fmt.Printf("%s %s [%s] open=%s high=%s low=%s close=%s\n",
-				bar.Ticker, bar.Date, bar.ExchangeCode, bar.Open, bar.High, bar.Low, bar.Close)
+	} else {
+		fmt.Printf("Labels: %v, rows: %d\n", page.Metadata.LabelNames, len(page.Inferences))
+	}
+
+	// Atlas OHLCV candles via IterCandles
+	for candles, err := range client.IterCandles(ctx, allora.CandleQuery{
+		Ticker:     "btcusd",
+		Start:      time.Now().UTC().Add(-24 * time.Hour),
+		Resolution: allora.CandleResolution1h,
+		Limit:      250,
+	}) {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "failed to fetch candles:", err)
+			os.Exit(1)
+		}
+		for _, c := range candles[:min(3, len(candles))] {
+			fmt.Printf("%s open=%.2f high=%.2f low=%.2f close=%.2f\n",
+				c.Timestamp.Format(time.RFC3339), c.Open, c.High, c.Low, c.Close)
 		}
 		break
 	}
 }
 ```
 
-Output:
-
-```
-btcusd 2026-07-30T22:09:00.000Z [TIINGO] open=64878.378628357044 high=64892.65615754596 low=64846.04535529084 close=64889.57305797366
-btcusd 2026-07-30T22:08:00.000Z [TIINGO] open=64821.23928651763 high=64904.40521717826 low=64813.484881886034 close=64881.548589323946
-btcusd 2026-07-30T22:07:00.000Z [TIINGO] open=64806.466592959274 high=64828.34495431894 low=64789.91922168581 close=64822.13862462402
-```
-
-Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` string. Both `GetTopics()` and `GetOHLCData()` return Go 1.23+ iterators (`iter.Seq2`) that follow the API's continuation tokens automatically.
+Both `GetTopics()` and `IterCandles()` return Go 1.23+ iterators (`iter.Seq2`).
 
 ## API client reference
 
@@ -5407,20 +5466,27 @@ Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` s
 func NewAPIClient(apiKey string, opts ...APIClientOption) (*apiClient, error)
 ```
 
-`apiKey` is required: pass your own key from [developer.allora.network](https://developer.allora.network) (free, self-serve), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
+`apiKey` is required: pass your own `forge_sk_...` key from [developer.allora.network](https://developer.allora.network), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithNetwork(network)` (`NetworkMainnet` default, `NetworkTestnet`, `NetworkOffchain`), `WithBaseURL(url)`, `WithDataBaseURL(url)`, `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithHTTPClient(hc)`, `WithLogger(logger)`, `WithMetrics()`.
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `GetTopics()` | `iter.Seq2[*Topic, error]` | Iterates every topic, following pagination automatically. |
-| `GetTopic(topicID uint64)` | `(*Topic, error)` | One topic, including `LatestNetworkInference` (`CombinedValue`, `NaiveValue`, `Timestamp`). |
-| `GetOHLCData(ctx, ticker, fromDate)` | `iter.Seq2[*OHLCResponse, error]` | Pages of OHLC candles for a ticker since `fromDate`. |
+| `GetTopics()` | `iter.Seq2[*Topic, error]` | Iterates catalog topics via `GET /{network}/topics`. |
+| `GetTopic(topicID uint64)` | `(*Topic, error)` | Fetches one `Topic` from the catalog in a single request (`ErrTopicNotFound` if absent). |
+| `GetNetworkInference(ctx, topicID uint64)` | `(*NetworkInference, error)` | Fetches the latest unsigned `NetworkInference` via `GET /{network}/inference/{topic_id}`. |
+| `GetHistoricalInferences(ctx, topicID uint64, q)` | `(*HistoricalInferences, error)` | Fetches one cursor-paginated page of historical inferences. |
+| `IterCandles(ctx, q CandleQuery)` | `iter.Seq2[[]Candle, error]` | Iterates pages of Atlas OHLCV candles by `Ticker`, `DatasetID`, or `DatasetName`. |
+| `GetCandles(ctx, q CandleQuery)` | `(*CandlePage, error)` | Fetches a single page of Atlas OHLCV candles. |
+| `ListDatasets(ctx, opts...)` | `(*DatasetPage, error)` | Lists Atlas datasets (`WithDatasetLimit`, `WithDatasetOffset`, `WithDatasetSearch`). |
+| `FindDatasetsByTicker(ctx, ticker)` | `([]Dataset, error)` | Searches Atlas datasets for a ticker such as `"btcusd"`. |
+
+Gateway error handling uses `errors.Is` / `errors.As`: `allora.ErrInsufficientBalance` (402), `allora.ErrTopicNotFound` (404 with `code: "topic_not_found"`, or `GetTopic` miss), `allora.ErrRateLimited` / `*allora.RateLimitError` (`RetryAfter`) (429), and `*allora.APIError` for any non-2xx status.
 
 ## Troubleshoot
 
 - **`at least one endpoint must be specified` / `failed to create any valid clients`** — the chain client requires at least one endpoint with a `URL` and a valid `Protocol` (`config.ProtocolGRPC`, `config.ProtocolREST`, or `config.ProtocolTendermintRPC`). A `WebsocketURL` alone is not enough.
 - **`error closing active client: not started` logged on shutdown** — a harmless log line emitted by `client.Close()` when a CometBFT RPC endpoint was configured but only its WebSocket was used.
 - **gRPC `Unimplemented` errors mentioning an emissions `QueryService` version** — the deployed network runs a different emissions protobuf revision than your SDK release (the SDK currently targets emissions v10 on testnet). Upgrade with `go get -u github.com/allora-network/allora-sdk-go` — and see [Networks](https://docs.allora.network/reference/networks) for the version deployed per network.
-- **HTTP 401/429 from `api.allora.network`** — check that `ALLORA_API_KEY` is set and valid; free keys are available at [developer.allora.network](https://developer.allora.network). On 429, back off and retry (`WithDefaultBackoff()` handles this for you).
+- **HTTP 401/402/429 from `api.developer.allora.network`** — check that `ALLORA_API_KEY` is set and starts with `forge_sk_` ([developer.allora.network](https://developer.allora.network)). `402` (`ErrInsufficientBalance`) means your account balance is too low for historical queries; on `429` (`ErrRateLimited`), enable `WithDefaultBackoff()` or wait `rl.RetryAfter`.
 
 ## Next
 
@@ -7874,7 +7940,7 @@ serves `emissions/v10`.
 | **gRPC** | `https://allora-grpc.testnet.allora.network/` | `https://allora-grpc.mainnet.allora.network/` |
 | **API (Cosmos LCD - REST)** | `https://allora-api.testnet.allora.network/` | `https://allora-api.mainnet.allora.network/` |
 | **Explorer** | `https://explorer.testnet.allora.network/allora-testnet-1` | `https://explorer.allora.network/` |
-| **Faucet** | `https://faucet.testnet.allora.network/` | — |
+| **Faucet** | `https://forge.allora.network/faucet` | — |
 
 The tables on this page are rendered from a machine-readable manifest served at `/api/networks.json`.
 Agents and scripts can read the same chain IDs, endpoints, and versions from there instead of scraping
@@ -7895,7 +7961,7 @@ and the [Release Notes](https://docs.allora.network/reference/release-notes).
 - **gRPC**: `https://allora-grpc.testnet.allora.network/`
 - **API (Cosmos LCD - REST)**: `https://allora-api.testnet.allora.network/`
 - **Explorer**: `https://explorer.testnet.allora.network/allora-testnet-1`
-- **Faucet**: `https://faucet.testnet.allora.network/`
+- **Faucet**: `https://forge.allora.network/faucet`
 
 Use the testnet for building and testing integrations, running workers/reputers, and trying features
 before they ship to mainnet. For wallet creation and faucet funding, see
@@ -9326,7 +9392,7 @@ title: Agent quickstart
 description: An operating guide for AI coding agents — load the machine-readable docs, apply the guardrails, and submit and consume a live testnet inference without human input.
 persona: AI coding agent
 verified_against: allora-sdk-py (github.com/allora-network/allora-sdk-py) on allora-testnet-1 (emissions/v10); live api.allora.network v2 responses; allora-forge-builder-kit main (2026-07-22)
-last_reviewed: 2026-07-30
+last_reviewed: 2026-12-03
 ---
 
 # Agent quickstart
@@ -9451,25 +9517,24 @@ curl -s https://docs.allora.network/api/networks.json
 ### /api/versions.json
 
 The current version of each Allora component the docs reference, so you can pin
-an install without scraping prose. Four version keys: `chain_testnet` and
+an install without scraping prose. Six version keys: `chain_testnet` and
 `chain_mainnet`, the `allora-chain` release each network is **running** — a
-deployment fact rather than something you install; `allora_sdk`, the Python
-SDK's release on PyPI; and `builder_kit`, the version of the Forge Builder Kit.
-The chain keys carry a leading `v` and the package versions do not, so add or
-strip it to match whatever you are pinning.
+deployment fact rather than something you install; `allora_sdk` (Python SDK on
+PyPI), `allora_sdk_ts` (`@alloralabs/allora-sdk` on npm), `allora_sdk_go`
+(`allora-sdk-go` Go module), and `builder_kit` (Forge Builder Kit).
 
-A fifth key, `superseded`, is not a version: it maps each of those four keys to
-the values it has already moved past, appended whenever the version is bumped.
-Read it if you need to tell "old release of ours" from "version of something
-else" — a build gate uses it to fail the docs when a superseded value is still
-written down as a current one. Its arrays are empty until the first bump.
+A seventh key, `superseded`, is not a version: it maps each of those six keys
+to the values it has already moved past, appended whenever the version is
+bumped. Read it if you need to tell "old release of ours" from "version of
+something else" — a build gate uses it to fail the docs when a superseded value
+is still written down as a current one.
 
 ```bash
 curl -s https://docs.allora.network/api/versions.json
 ```
 
-So a reader of this file should take the four top-level string values as the
-current versions, and `superseded` as history — not as a fifth component.
+So a reader of this file should take the top-level string values as the current
+versions, and `superseded` as history — not as another component.
 
 ## How these files stay current
 

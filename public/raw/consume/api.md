@@ -2,8 +2,8 @@
 title: "Allora API: How to Query Data of Existing Topics"
 description: The Allora API provides an interface to query real-time on-chain data of the latest inferences made by workers.
 persona: App developer
-verified_against: docs content as of 2026-07-30
-last_reviewed: 2026-07-30
+verified_against: Forge API Gateway (api.developer.allora.network) and Cosmos LCD emissions/v10
+last_reviewed: 2026-12-03
 ---
 
 # Allora API: How to Query Data of Existing Topics
@@ -12,26 +12,36 @@ The **Allora API** provides an interface to query real-time on-chain data of the
 
 ## API Authentication
 
-To access the Allora API, you need to authenticate your requests using an API key.
+To access the Forge API Gateway (`https://api.developer.allora.network`), authenticate requests with a Forge API key.
 
 ### Obtaining an API Key
 
-API keys are self-serve: sign up for a free account at the [Allora Developer Portal](https://developer.allora.network) and create an API key from your dashboard. API keys are prefixed with `UP-`.
+API keys are self-serve: sign up for a free account at the [Allora Developer Portal](https://developer.allora.network) and create an API key from your dashboard. API keys are prefixed with `forge_sk_`.
 
-The same API key works for both the Allora API (`api.allora.network`) and the Atlas data platform (`forge-data.allora.run`).
+The same `forge_sk_` key works for both the Forge API Gateway (`https://api.developer.allora.network`, via `Authorization: Bearer`) and the Atlas data platform (`https://forge-data.allora.run/api`, via `X-API-Key`).
 
 ### Using an API Key
 
-Once you have an API key, you can include it in your API requests using the `x-api-key` header:
+Include your key in gateway requests using the `Authorization: Bearer` header:
 
 ```bash
-curl -X 'GET' \
-  --url 'https://api.allora.network/v2/allora/consumer/<chainId>?allora_topic_id=<topicId>' \
-  -H 'accept: application/json' \
-  -H 'x-api-key: <apiKey>'
+# List catalog topics for mainnet, testnet, or offchain
+curl -s "https://api.developer.allora.network/testnet/topics" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
+
+# Fetch the latest inference for a topic
+curl -s "https://api.developer.allora.network/testnet/inference/69" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
+
+# Fetch historical inferences (requires a positive account balance)
+curl -s "https://api.developer.allora.network/testnet/historical/inference/69?limit=10" \
+  -H "accept: application/json" \
+  -H "Authorization: Bearer $ALLORA_API_KEY"
 ```
 
-Replace `<apiKey>` with your actual API key, `<chainId>` with a supported chain ID (see the `SignatureFormat` values in the [TypeScript SDK reference](https://docs.allora.network/consume/sdk-ts) for supported values), and `<topicId>` with the topic ID you want to query.
+Replace `testnet` with `mainnet` or `offchain` as needed, and `69` with the topic ID you want to query.
 
 ### API Key Security
 

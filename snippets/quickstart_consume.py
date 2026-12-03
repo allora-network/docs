@@ -1,18 +1,17 @@
 import asyncio
 import os
 
-from allora_sdk.api_client import AlloraAPIClient, ChainID
+from allora_sdk.api_client import AlloraAPIClient, Network
 
 
 async def main():
-    client = AlloraAPIClient(
-        chain_id=ChainID.TESTNET,
+    async with AlloraAPIClient(
         api_key=os.environ["ALLORA_API_KEY"],
-    )
-    inference = await client.get_inference_by_topic_id(69)
-    data = inference.inference_data
-    print(f"Topic {data.topic_id} network inference: {data.network_inference_normalized}")
-    print(f"Timestamp: {data.timestamp}")
+        network=Network.TESTNET,
+    ) as client:
+        inference = await client.get_network_inference(69)
+        print(f"Topic {inference.topic_id} network inference: {inference.network_inference_normalized}")
+        print(f"Timestamp: {inference.timestamp}")
 
 
 asyncio.run(main())

@@ -1,25 +1,26 @@
 ---
 title: Allora TypeScript SDK
-description: Fetch Allora topics, network inferences, and signed price predictions from JavaScript and TypeScript applications.
+description: Fetch Allora topics, latest network inferences, and historical inferences from the Forge API Gateway in JavaScript and TypeScript.
 persona: app developer
-verified_against: "@alloralabs/allora-sdk 0.1.1 (latest release on npm), github.com/allora-network/allora-sdk-ts"
-last_reviewed: 2026-07-30
+verified_against: "@alloralabs/allora-sdk 0.2.0, github.com/allora-network/allora-sdk-ts"
+last_reviewed: 2026-12-03
 ---
 
 import { Callout } from 'nextra/components'
+import { Version } from '../../components/Version'
 
 # Allora TypeScript SDK
 
-The Allora TypeScript SDK ([`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk)) is a lightweight client for the Allora API. Use it to browse topics, read the latest network inference for any topic, and fetch signed price predictions ready for on-chain (EVM) consumption. It works in Node.js 18+ and anywhere else `fetch` is available.
+The Allora TypeScript SDK ([`@alloralabs/allora-sdk`](https://www.npmjs.com/package/@alloralabs/allora-sdk) <Version of="allora-sdk-ts"/>) is a lightweight client for the Forge API Gateway (`https://api.developer.allora.network`). Use it to browse topics, read the latest network inference for any topic, and paginate historical inferences. It works in Node.js 18+ and anywhere else `fetch` is available.
 
 ## Goal
 
-Fetch a signed BTC price prediction, list the network's topics, and read the latest network inference for a specific topic.
+Fetch a topic's latest network inference, list the network's topics, inspect a single topic, and paginate historical inferences.
 
 ## Prerequisites
 
 - Node.js 18 or newer
-- An Allora API key — get one for free at [developer.allora.network](https://developer.allora.network)
+- An Allora API key (`forge_sk_...`) — get one for free at [developer.allora.network](https://developer.allora.network). The client sends it as `Authorization: Bearer forge_sk_...`. Historical inference routes also require a positive account balance.
 
 ## Steps
 
@@ -33,11 +34,11 @@ npm install @alloralabs/allora-sdk
 yarn add @alloralabs/allora-sdk
 ```
 
-<Callout type="warning">
-Import from the package root: `from '@alloralabs/allora-sdk'`. The `@alloralabs/allora-sdk/v2` subpath used by older examples no longer resolves as of v0.1.1 and fails with `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+<Callout type="info">
+Import from the package root: `from "@alloralabs/allora-sdk"`.
 </Callout>
 
-### 2. Fetch a signed price prediction
+### 2. Fetch a network inference
 
 Save this as `price.ts`:
 
@@ -47,7 +48,7 @@ Save this as `price.ts`:
 ### 3. Run it
 
 ```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
+export ALLORA_API_KEY="forge_sk_..."
 npx tsx price.ts
 ```
 
@@ -55,20 +56,20 @@ Expected output (values will differ):
 
 ```
 BTC price prediction (8h): 63336.29812746
-Signature: 0x4c7c574aff854cae2cd89810b48a3427d6c6c0c392a5a86ff71a0a2be9a0714f72236d8cdea687a29aa262ed540d19a52be50ba33a577ccdffa75654695e0d131b
+Timestamp: 1785448685
 ```
 
-`network_inference_normalized` is the decimal-adjusted prediction; `network_inference` is the raw fixed-point value. The `signature` covers the inference payload in the requested `SignatureFormat`, so a smart contract can verify the data on-chain.
+`network_inference_normalized` is the decimal-adjusted prediction; `network_inference` is the raw base-unit value.
 
 ## Verify
 
-- The script prints a plausible BTC price and a `0x…` signature.
+- The script prints a plausible BTC price and a recent Unix-seconds `Timestamp`.
 - Cross-check the value against the corresponding topic on the [testnet explorer](https://testnet.explorer.allora.network).
 
 ## List all topics
 
 ```typescript
-import { AlloraAPIClient, ChainSlug, AlloraTopic } from "@alloralabs/allora-sdk";
+import { AlloraAPIClient, ChainSlug, Topic } from "@alloralabs/allora-sdk";
 
 const apiKey = process.env.ALLORA_API_KEY;
 if (!apiKey) {
@@ -81,62 +82,78 @@ const client = new AlloraAPIClient({
 });
 
 async function main() {
-  const topics: AlloraTopic[] = await client.getAllTopics();
+  const topics: Topic[] = await client.getAllTopics();
   console.log(`Found ${topics.length} topics`);
-  for (const topic of topics.filter((t) => t.is_active).slice(0, 5)) {
-    console.log(`- [${topic.topic_id}] ${topic.topic_name} (workers: ${topic.worker_count})`);
+  for (const topic of topics.slice(0, 5)) {
+    console.log(`- [${topic.id}] ${topic.metadata} (epoch length: ${topic.epoch_length})`);
   }
 }
 
 main();
 ```
 
-Output:
+## Fetch a single topic
 
-```
-Found 73 topics
-- [42] BTC/USD - 8h Price Prediction (workers: 12)
-- [37] SOL/USD - 5min Price Prediction (workers: 3)
-- [38] SOL/USD - 8h Price Prediction (workers: 17)
-- [41] ETH/USD - 8h Price Prediction (workers: 16)
-- [64] 8h BTC/USD Log-Return Prediction (5min Updates) (workers: 2)
-```
-
-## Read the inference for any topic
-
-Any topic ID from `getAllTopics()` works — not just the price prediction topics:
+`getTopic(topicID)` fetches the catalog in a single `GET /{network}/topics` request and returns the matching `Topic`, or throws `TopicNotFoundError` (`statusCode: 404`) if the ID is absent:
 
 ```typescript
-import { AlloraAPIClient, ChainSlug } from "@alloralabs/allora-sdk";
+const topic = await client.getTopic(42);
+console.log(topic.id, topic.metadata, topic.loss_method);
+```
 
-const apiKey = process.env.ALLORA_API_KEY;
-if (!apiKey) {
-  throw new Error("ALLORA_API_KEY is required");
-}
+## Fetch historical inferences
+
+`getHistoricalInferences(topicID, opts?)` returns one page of historical inferences, ordered newest first. Pass `page.pagination.next_cursor` as `cursor` to read older pages until `next_cursor` is `null`:
+
+```typescript
+import {
+  AlloraAPIClient,
+  ChainSlug,
+  InsufficientBalanceError,
+} from "@alloralabs/allora-sdk";
 
 const client = new AlloraAPIClient({
+  apiKey: process.env.ALLORA_API_KEY!,
   chainSlug: ChainSlug.TESTNET,
-  apiKey,
 });
 
-async function main() {
-  // Topic 42 is the BTC/USD 8-hour price prediction topic on testnet
-  const inference = await client.getInferenceByTopicID(42);
-  console.log(`Network inference: ${inference.inference_data.network_inference_normalized}`);
-  console.log(`Topic ID: ${inference.inference_data.topic_id}`);
-  console.log(`Timestamp: ${inference.inference_data.timestamp}`);
+try {
+  let page = await client.getHistoricalInferences(42, { limit: 100 });
+  console.log(page.metadata.label_names, page.inferences.length);
+
+  if (page.pagination.next_cursor) {
+    page = await client.getHistoricalInferences(42, {
+      limit: 100,
+      cursor: page.pagination.next_cursor,
+    });
+  }
+} catch (err) {
+  if (err instanceof InsufficientBalanceError) {
+    console.log("Top up your balance at developer.allora.network");
+  } else {
+    throw err;
+  }
 }
-
-main();
 ```
 
-Output:
+## Retries, timeouts, and cancellation
 
+Retries are off by default. Enable exponential backoff with `backoff: true` (uses `DEFAULT_BACKOFF`: `{ baseDelayMs: 1000, maxDelayMs: 30000, jitter: 0.1 }`, up to 5 attempts) or pass custom `BackoffOptions`:
+
+```typescript
+const client = new AlloraAPIClient({
+  apiKey: process.env.ALLORA_API_KEY!,
+  backoff: true,
+  timeoutMs: 60000,
+});
+
+// Per-call cancellation with AbortSignal:
+const controller = new AbortController();
+const inference = await client.getNetworkInference(42, { signal: controller.signal });
 ```
-Network inference: 64665.180764847867167991
-Topic ID: 42
-Timestamp: 1785448685
-```
+
+- When `backoff` is enabled, `timeoutMs` is the total call budget across all attempts and retry waits. Without `backoff`, it bounds the single HTTP request.
+- Retries cover HTTP `408`, `429`, `5xx`, and transient network errors, honoring server `Retry-After` headers (or body `retry_after`). HTTP `401`, `402`, `404`, and other `4xx` responses are never retried.
 
 ## API reference
 
@@ -146,127 +163,116 @@ Timestamp: 1785448685
 constructor(config: AlloraAPIClientConfig)
 ```
 
-- `chainSlug` — `ChainSlug.TESTNET` or `ChainSlug.MAINNET`. Selects which chain's topics are queried. Defaults to mainnet when omitted.
-- `apiKey` — required. Your API key from [developer.allora.network](https://developer.allora.network) (free, self-serve). The client throws if it is missing; read it from an environment variable such as `ALLORA_API_KEY` rather than hardcoding it.
-- `baseAPIUrl` — optional API base URL. Defaults to `https://api.upshot.xyz/v2`; `https://api.allora.network/v2` serves the same API and also works here.
+- `apiKey` — required. Your Forge secret key (`forge_sk_...`) from [developer.allora.network](https://developer.allora.network). Missing keys or keys without the `forge_sk_` prefix throw `ConfigError`.
+- `chainSlug` — `ChainSlug.MAINNET` (default), `ChainSlug.TESTNET`, or `ChainSlug.OFFCHAIN`. Selects the gateway network path segment.
+- `baseAPIUrl` — optional gateway origin override (`https://`, or `http://` for loopback only). Falls back to `ALLORA_API_BASE_URL` env var, then `https://api.developer.allora.network`.
+- `timeoutMs` — optional finite call deadline in milliseconds.
+- `backoff` — optional `BackoffOptions | true` to enable retries (off when omitted).
 
-#### `getAllTopics()`
+#### Methods
 
-```typescript
-async getAllTopics(): Promise<AlloraTopic[]>
-```
+| Method | Signature | Description |
+| :--- | :--- | :--- |
+| `getAllTopics` | `(opts?: AlloraRequestOptions) => Promise<Topic[]>` | Fetches catalog topics via `GET /{network}/topics`. |
+| `getTopic` | `(topicID: number, opts?: AlloraRequestOptions) => Promise<Topic>` | Returns one `Topic` from the catalog in a single request, or rejects with `TopicNotFoundError`. |
+| `getNetworkInference` | `(topicID: number, opts?: AlloraRequestOptions) => Promise<NetworkInference>` | Fetches the latest flat `NetworkInference` via `GET /{network}/inference/{topic_id}`. |
+| `getHistoricalInferences` | `(topicID: number, opts?: HistoricalInferencesOptions) => Promise<HistoricalInferencesResponse>` | Fetches one page of historical inferences via `GET /{network}/historical/inference/{topic_id}`. |
 
-Fetches every topic on the selected chain, following pagination automatically.
+### Errors
 
-#### `getInferenceByTopicID(topicID, signatureFormat?)`
+All SDK-generated errors extend `AlloraAPIError`. HTTP errors extend `APIError` (`statusCode`, `apiMessage`, `code`, `body`):
 
-```typescript
-async getInferenceByTopicID(
-  topicID: number,
-  signatureFormat: SignatureFormat = SignatureFormat.ETHEREUM_SEPOLIA
-): Promise<AlloraInference>
-```
+| Condition | Error class |
+| :--- | :--- |
+| Invalid constructor or method arguments | `ConfigError` |
+| HTTP 401 (invalid or rejected key) or other non-200 | `APIError` |
+| HTTP 402 (balance too low for historical data) | `InsufficientBalanceError` |
+| HTTP 404 with `code === "topic_not_found"`, or `getTopic` miss | `TopicNotFoundError` (`topicId`) |
+| HTTP 429 (rate limited) | `RateLimitError` (`retryAfterSeconds`) |
+| Response exceeds 32 MiB | `ResponseTooLargeError` (`limitBytes`) |
+| `timeoutMs` elapsed | `TimeoutError` (`timeoutMs`) |
+| Caller aborted via `signal` | `AbortError` (or caller's abort reason, unwrapped) |
 
-Fetches the latest network inference for a topic, signed in the requested format.
-
-#### `getPriceInference(asset, timeframe, signatureFormat?)`
-
-```typescript
-async getPriceInference(
-  asset: PriceInferenceToken,
-  timeframe: PriceInferenceTimeframe,
-  signatureFormat: SignatureFormat = SignatureFormat.ETHEREUM_SEPOLIA
-): Promise<AlloraInference>
-```
-
-Fetches the latest price prediction for an asset/timeframe pair — a convenience wrapper over the corresponding price topic.
-
-### Enums
+### Types
 
 ```typescript
 enum ChainSlug {
   TESTNET = "testnet",
   MAINNET = "mainnet",
+  OFFCHAIN = "offchain",
 }
 
-enum ChainID {
-  TESTNET = "allora-testnet-1",
-  MAINNET = "allora-mainnet-1",
-}
-
-enum PriceInferenceToken {
-  BTC = "BTC",
-  ETH = "ETH",
-}
-
-enum PriceInferenceTimeframe {
-  FIVE_MIN = "5m",
-  EIGHT_HOURS = "8h",
-}
-
-enum SignatureFormat {
-  ETHEREUM_SEPOLIA = "ethereum-11155111",
-}
-```
-
-### Interfaces
-
-```typescript
 interface AlloraAPIClientConfig {
-  chainSlug?: ChainSlug;
   apiKey: string;
+  chainSlug?: ChainSlug;
   baseAPIUrl?: string;
+  timeoutMs?: number;
+  backoff?: BackoffOptions | true;
 }
 
-interface AlloraTopic {
+interface BackoffOptions {
+  baseDelayMs?: number; // default 1000
+  maxDelayMs?: number;  // default 30000
+  jitter?: number;      // default 0.1
+}
+
+interface Topic {
+  id: number;
+  creator?: string;
+  metadata?: string;
+  loss_method?: string;
+  epoch_last_ended?: number;
+  epoch_length?: number;
+  ground_truth_lag?: number;
+  worker_submission_window?: number;
+  created_at?: string | null;
+}
+
+interface NetworkInference {
+  network?: string;
   topic_id: number;
-  topic_name: string;
-  description?: string | null;
-  epoch_length: number;
-  ground_truth_lag: number;
-  loss_method: string;
-  worker_submission_window: number;
-  worker_count: number;
-  reputer_count: number;
-  total_staked_allo: number;
-  total_emissions_allo: number;
-  is_active: boolean | null;
-  updated_at: string;
-}
-
-interface AlloraInferenceData {
-  network_inference: string;
-  network_inference_normalized: string;
-  confidence_interval_percentiles: string[];
-  confidence_interval_percentiles_normalized: string[];
-  confidence_interval_values: string[];
-  confidence_interval_values_normalized: string[];
-  topic_id: string;
-  timestamp: number;
-  extra_data: string;
-}
-
-interface AlloraInference {
-  signature: string;
-  inference_data: AlloraInferenceData;
+  combined_value?: LabeledValue[];
+  naive_value?: LabeledValue[];
+  label_names?: string[];
+  nonce?: number;
+  extra_data?: string;
+  timestamp_ms?: number;
+  consensus_time?: string;
+  height_tx?: number;
+  outlier_resistant?: boolean;
+  inference_block_height?: string;
+  inferer_values?: WorkerInference[];
+  forecaster_values?: WorkerInference[];
+  cached_at?: string;
+  next_prediction_expected_at?: string;
+  is_stale?: boolean;
+  seconds_late?: number | null;
+  network_inference?: string;
+  network_inference_normalized?: string;
+  token_decimals?: number;
+  timestamp?: number;
+  confidence_interval_percentiles?: string[];
+  confidence_interval_percentiles_normalized?: string[];
+  confidence_interval_values?: string[];
+  confidence_interval_values_normalized?: string[];
 }
 ```
 
 <Callout type="info">
-The `confidence_interval_*` fields are declared on `AlloraInferenceData` but the consumer endpoints do not currently populate them — guard against `undefined` before using them. Responses additionally carry a `token_decimals` field that is not yet part of the declared type.
+Since v0.1.x, `getPriceInference`, `getInferenceByTopicID`, `SignatureFormat`, and the `signature` / `inference_data` wrapper have been removed. `AlloraAPIClient` now returns unsigned gateway `NetworkInference` payloads directly, and `ChainID` is deprecated in favor of `ChainSlug`.
 </Callout>
 
 ## Troubleshoot
 
-- **`ERR_PACKAGE_PATH_NOT_EXPORTED: Package subpath './v2' is not defined`** — you are importing from `@alloralabs/allora-sdk/v2`. Since v0.1.1 the client is exported from the package root: `import { AlloraAPIClient } from '@alloralabs/allora-sdk'`.
-- **`fetch is not defined`** — the SDK relies on the global `fetch` API; upgrade to Node.js 18+.
-- **HTTP 401/403 errors** — check that `ALLORA_API_KEY` is set and valid. Free keys are available at [developer.allora.network](https://developer.allora.network).
-- **HTTP 429 (rate limited)** — you are exceeding your key's rate limits; add retry with backoff.
-- **Empty or missing fields on the inference** — see the Callout above: only `network_inference`, `network_inference_normalized`, `topic_id`, `timestamp`, and `extra_data` are currently returned in `inference_data`.
+- **`ConfigError: API key must start with forge_sk_`** — keys from the legacy Upshot API (`UP-…`) are no longer accepted; create a `forge_sk_…` key at [developer.allora.network](https://developer.allora.network).
+- **`APIError` with status `401`** — check that `ALLORA_API_KEY` is exported and active.
+- **`InsufficientBalanceError` (`402`)** — top up your account balance at [developer.allora.network](https://developer.allora.network) before querying historical inferences.
+- **`RateLimitError` (`429`)** — enable `backoff: true` on `AlloraAPIClient` or wait `err.retryAfterSeconds`.
+- **`fetch is not defined`** — upgrade to Node.js 18+.
 
 ## Next
 
 - Compare SDKs and pick a language: [SDKs overview](/consume/sdk-overview)
-- Understand the underlying REST endpoints: [Allora API](/consume/api)
+- Understand the gateway and REST endpoints: [Allora API](/consume/api)
 - Consume from Python or Go: [Python SDK](/consume/sdk-py), [Go SDK](/consume/sdk-go)
 - Build and submit predictions instead: [worker guide (Python SDK)](/build/worker/sdk-py)

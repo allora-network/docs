@@ -23,7 +23,7 @@
       "grpc": "https://allora-grpc.testnet.allora.network/",
       "lcd": "https://allora-api.testnet.allora.network/",
       "explorer": "https://explorer.testnet.allora.network/allora-testnet-1",
-      "faucet": "https://faucet.testnet.allora.network/",
+      "faucet": "https://forge.allora.network/faucet",
       "sandbox_topic_ids": [
         69,
         77

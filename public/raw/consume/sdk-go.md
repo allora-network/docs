@@ -2,8 +2,8 @@
 title: Allora Go SDK
 description: Read topics, inferences, and market data over the Allora API, and make typed chain queries with load balancing and failover, from Go.
 persona: backend / infrastructure developer
-verified_against: allora-sdk-go v1.3.0 (latest release), github.com/allora-network/allora-sdk-go
-last_reviewed: 2026-07-30
+verified_against: allora-sdk-go v1.5.0, github.com/allora-network/allora-sdk-go
+last_reviewed: 2026-12-03
 ---
 
 # Allora Go SDK
@@ -12,7 +12,7 @@ The Allora Go SDK ([`allora-sdk-go`](https://github.com/allora-network/allora-sd
 
 | Client | Constructor | Use it to |
 | :--- | :--- | :--- |
-| API client | `allora.NewAPIClient` | Read topics, latest network inferences, and historical OHLC market data over HTTPS from the Allora API. |
+| API client | `allora.NewAPIClient` | Read topics, latest network inferences, and historical inferences from the Forge API Gateway, plus datasets and OHLCV candles from Atlas. |
 | Chain client | `allora.NewClient` | Make typed queries against the Allora chain's modules (emissions, mint, auth, bank, staking, and more) over gRPC, REST, or CometBFT RPC — with round-robin load balancing, automatic failover, and WebSocket event subscriptions. |
 
 The chain client also ships wallet and transaction helpers (`GenerateWallet`, `NewWalletFromMnemonic`, `CreateSignedSendTx`) aimed at exchanges and custodial integrations.
@@ -24,7 +24,7 @@ Read a topic and its latest network inference through the Allora API, then query
 ## Prerequisites
 
 - Go 1.24 or newer
-- An Allora API key — get one for free at [developer.allora.network](https://developer.allora.network)
+- An Allora API key (`forge_sk_...`) — get one for free at [developer.allora.network](https://developer.allora.network)
 
 ## Steps
 
@@ -44,14 +44,19 @@ Save this as `main.go`:
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"time"
 
 	allora "github.com/allora-network/allora-sdk-go"
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+	)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
 		os.Exit(1)
@@ -63,47 +68,52 @@ func main() {
 		fmt.Fprintln(os.Stderr, "failed to fetch topic:", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Topic %d: %s (workers: %d, active: %v)\n",
-		topic.TopicID, topic.TopicName, topic.WorkerCount, topic.IsActive)
-	if topic.LatestNetworkInference != nil {
-		fmt.Printf("Latest network inference: %s\n", topic.LatestNetworkInference.CombinedValue)
-	}
+	fmt.Printf("Topic %d: %s (epoch length: %d, loss: %s)\n",
+		topic.ID, topic.Metadata, topic.EpochLength, topic.LossMethod)
 
-	// Iterate over every topic on the network (pagination is handled for you)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	inference, err := client.GetNetworkInference(ctx, 42)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "failed to fetch inference:", err)
+		os.Exit(1)
+	}
+	fmt.Printf("Latest network inference: %s\n", inference.NetworkInferenceNormalized)
+
+	// Iterate over every topic in the network catalog
 	count := 0
-	for t, err := range client.GetTopics() {
+	for _, err := range client.GetTopics() {
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "failed to fetch topics:", err)
 			os.Exit(1)
 		}
-		if t.IsActive {
-			count++
-		}
+		count++
 	}
-	fmt.Printf("Active topics: %d\n", count)
+	fmt.Printf("Catalog topics: %d\n", count)
 }
 ```
 
 ### 3. Run it
 
 ```bash
-export ALLORA_API_KEY="<your key from developer.allora.network>"
+export ALLORA_API_KEY="forge_sk_..."
 go run .
 ```
 
 Expected output (values will differ):
 
 ```
-Topic 42: BTC/USD - 8h Price Prediction (workers: 12, active: true)
+Topic 42: BTC/USD - 8h Price Prediction (epoch length: 35, loss: mse)
 Latest network inference: 64757.14233536308300576439034902826
-Active topics: 33
+Catalog topics: 33
 ```
 
-The API client talks to `https://api.allora.network/v2` and currently reads the **testnet** (`allora-testnet-1`) topic list. Each `Topic` includes metadata (epoch length, worker and reputer counts, stake) plus `LatestNetworkInference` with the topic's combined value and timestamp.
+`NewAPIClient` talks to the Forge API Gateway (`https://api.developer.allora.network`) and defaults to `NetworkMainnet`. The snippet passes `allora.WithNetwork(allora.NetworkTestnet)` to read testnet topic 42, calls `GetTopic(42)` for catalog metadata, and calls `GetNetworkInference(ctx, 42)` for the latest unsigned inference.
 
 ## Verify
 
-- The program prints the topic name, a numeric `Latest network inference`, and a non-zero active-topic count.
+- The program prints the topic metadata, a numeric `Latest network inference`, and a non-zero catalog-topic count.
 - Cross-check the inference value against the topic page on the [testnet explorer](https://testnet.explorer.allora.network/topics/42).
 
 ## Query the chain directly
@@ -272,15 +282,16 @@ New block: height 10297842 with 5 txs
 New block: height 10297843 with 1 txs
 ```
 
-## Fetch historical market data (OHLC)
+## Fetch historical inferences and Atlas market data
 
-The API client can also page through OHLC candles for building or evaluating price models:
+`GetHistoricalInferences` pages through past network inferences (newest first) and requires a minimum account balance (`allora.ErrInsufficientBalance` on HTTP 402). `IterCandles` streams OHLCV candle pages from Atlas (`https://forge-data.allora.network/api` by default):
 
 ```go
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -289,7 +300,11 @@ import (
 )
 
 func main() {
-	client, err := allora.NewAPIClient(os.Getenv("ALLORA_API_KEY"))
+	client, err := allora.NewAPIClient(
+		os.Getenv("ALLORA_API_KEY"),
+		allora.WithNetwork(allora.NetworkTestnet),
+		allora.WithDefaultBackoff(),
+	)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "failed to create API client:", err)
 		os.Exit(1)
@@ -298,31 +313,40 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// Pages of BTC/USD candles since the given date; stop after the first page
-	fromDate := time.Now().UTC().Format("2006-01-02")
-	for page, err := range client.GetOHLCData(ctx, "btcusd", fromDate) {
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "failed to fetch OHLC data:", err)
+	// Historical inferences (one page per call; pass NextCursor to page older rows)
+	page, err := client.GetHistoricalInferences(ctx, 42, allora.HistoricalInferencesQuery{Limit: 10})
+	if err != nil {
+		if errors.Is(err, allora.ErrInsufficientBalance) {
+			fmt.Println("Top up your balance at developer.allora.network for historical inferences")
+		} else {
+			fmt.Fprintln(os.Stderr, "failed to fetch historical inferences:", err)
 			os.Exit(1)
 		}
-		for _, bar := range page.Data[:3] {
-			fmt.Printf("%s %s [%s] open=%s high=%s low=%s close=%s\n",
-				bar.Ticker, bar.Date, bar.ExchangeCode, bar.Open, bar.High, bar.Low, bar.Close)
+	} else {
+		fmt.Printf("Labels: %v, rows: %d\n", page.Metadata.LabelNames, len(page.Inferences))
+	}
+
+	// Atlas OHLCV candles via IterCandles
+	for candles, err := range client.IterCandles(ctx, allora.CandleQuery{
+		Ticker:     "btcusd",
+		Start:      time.Now().UTC().Add(-24 * time.Hour),
+		Resolution: allora.CandleResolution1h,
+		Limit:      250,
+	}) {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "failed to fetch candles:", err)
+			os.Exit(1)
+		}
+		for _, c := range candles[:min(3, len(candles))] {
+			fmt.Printf("%s open=%.2f high=%.2f low=%.2f close=%.2f\n",
+				c.Timestamp.Format(time.RFC3339), c.Open, c.High, c.Low, c.Close)
 		}
 		break
 	}
 }
 ```
 
-Output:
-
-```
-btcusd 2026-07-30T22:09:00.000Z [TIINGO] open=64878.378628357044 high=64892.65615754596 low=64846.04535529084 close=64889.57305797366
-btcusd 2026-07-30T22:08:00.000Z [TIINGO] open=64821.23928651763 high=64904.40521717826 low=64813.484881886034 close=64881.548589323946
-btcusd 2026-07-30T22:07:00.000Z [TIINGO] open=64806.466592959274 high=64828.34495431894 low=64789.91922168581 close=64822.13862462402
-```
-
-Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` string. Both `GetTopics()` and `GetOHLCData()` return Go 1.23+ iterators (`iter.Seq2`) that follow the API's continuation tokens automatically.
+Both `GetTopics()` and `IterCandles()` return Go 1.23+ iterators (`iter.Seq2`).
 
 ## API client reference
 
@@ -330,20 +354,27 @@ Tickers are lowercase pairs such as `btcusd`, and `fromDate` is a `YYYY-MM-DD` s
 func NewAPIClient(apiKey string, opts ...APIClientOption) (*apiClient, error)
 ```
 
-`apiKey` is required: pass your own key from [developer.allora.network](https://developer.allora.network) (free, self-serve), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithLogger(logger)`, `WithMetrics()`.
+`apiKey` is required: pass your own `forge_sk_...` key from [developer.allora.network](https://developer.allora.network), for example via `os.Getenv("ALLORA_API_KEY")`. Since v1.4.0 the client does not fall back to any built-in key. Options: `WithNetwork(network)` (`NetworkMainnet` default, `NetworkTestnet`, `NetworkOffchain`), `WithBaseURL(url)`, `WithDataBaseURL(url)`, `WithTimeout(d)`, `WithBackoff(baseDelay, maxDelay, jitter)`, `WithDefaultBackoff()`, `WithHTTPClient(hc)`, `WithLogger(logger)`, `WithMetrics()`.
 
 | Method | Returns | Description |
 | :--- | :--- | :--- |
-| `GetTopics()` | `iter.Seq2[*Topic, error]` | Iterates every topic, following pagination automatically. |
-| `GetTopic(topicID uint64)` | `(*Topic, error)` | One topic, including `LatestNetworkInference` (`CombinedValue`, `NaiveValue`, `Timestamp`). |
-| `GetOHLCData(ctx, ticker, fromDate)` | `iter.Seq2[*OHLCResponse, error]` | Pages of OHLC candles for a ticker since `fromDate`. |
+| `GetTopics()` | `iter.Seq2[*Topic, error]` | Iterates catalog topics via `GET /{network}/topics`. |
+| `GetTopic(topicID uint64)` | `(*Topic, error)` | Fetches one `Topic` from the catalog in a single request (`ErrTopicNotFound` if absent). |
+| `GetNetworkInference(ctx, topicID uint64)` | `(*NetworkInference, error)` | Fetches the latest unsigned `NetworkInference` via `GET /{network}/inference/{topic_id}`. |
+| `GetHistoricalInferences(ctx, topicID uint64, q)` | `(*HistoricalInferences, error)` | Fetches one cursor-paginated page of historical inferences. |
+| `IterCandles(ctx, q CandleQuery)` | `iter.Seq2[[]Candle, error]` | Iterates pages of Atlas OHLCV candles by `Ticker`, `DatasetID`, or `DatasetName`. |
+| `GetCandles(ctx, q CandleQuery)` | `(*CandlePage, error)` | Fetches a single page of Atlas OHLCV candles. |
+| `ListDatasets(ctx, opts...)` | `(*DatasetPage, error)` | Lists Atlas datasets (`WithDatasetLimit`, `WithDatasetOffset`, `WithDatasetSearch`). |
+| `FindDatasetsByTicker(ctx, ticker)` | `([]Dataset, error)` | Searches Atlas datasets for a ticker such as `"btcusd"`. |
+
+Gateway error handling uses `errors.Is` / `errors.As`: `allora.ErrInsufficientBalance` (402), `allora.ErrTopicNotFound` (404 with `code: "topic_not_found"`, or `GetTopic` miss), `allora.ErrRateLimited` / `*allora.RateLimitError` (`RetryAfter`) (429), and `*allora.APIError` for any non-2xx status.
 
 ## Troubleshoot
 
 - **`at least one endpoint must be specified` / `failed to create any valid clients`** — the chain client requires at least one endpoint with a `URL` and a valid `Protocol` (`config.ProtocolGRPC`, `config.ProtocolREST`, or `config.ProtocolTendermintRPC`). A `WebsocketURL` alone is not enough.
 - **`error closing active client: not started` logged on shutdown** — a harmless log line emitted by `client.Close()` when a CometBFT RPC endpoint was configured but only its WebSocket was used.
 - **gRPC `Unimplemented` errors mentioning an emissions `QueryService` version** — the deployed network runs a different emissions protobuf revision than your SDK release (the SDK currently targets emissions v10 on testnet). Upgrade with `go get -u github.com/allora-network/allora-sdk-go` — and see [Networks](https://docs.allora.network/reference/networks) for the version deployed per network.
-- **HTTP 401/429 from `api.allora.network`** — check that `ALLORA_API_KEY` is set and valid; free keys are available at [developer.allora.network](https://developer.allora.network). On 429, back off and retry (`WithDefaultBackoff()` handles this for you).
+- **HTTP 401/402/429 from `api.developer.allora.network`** — check that `ALLORA_API_KEY` is set and starts with `forge_sk_` ([developer.allora.network](https://developer.allora.network)). `402` (`ErrInsufficientBalance`) means your account balance is too low for historical queries; on `429` (`ErrRateLimited`), enable `WithDefaultBackoff()` or wait `rl.RetryAfter`.
 
 ## Next
 

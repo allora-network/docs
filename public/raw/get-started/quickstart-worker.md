@@ -2,7 +2,7 @@
 title: Deploy a worker in 10 minutes
 description: Run a Python inference worker that submits a live prediction to Allora's testnet sandbox topic.
 persona: ML builder
-verified_against: allora_sdk 1.3.0 (PyPI) on allora-testnet-1 (emissions/v10)
+verified_against: allora_sdk 1.6.0 (PyPI) on allora-testnet-1 (emissions/v10)
 last_reviewed: 2026-08-03
 ---
 
@@ -151,10 +151,12 @@ opens. Stop it with `Ctrl+C`.
 - **`unknown service emissions.v9.QueryService`** — your installed `allora_sdk`
   release predates the testnet's `emissions/v10` upgrade (see
   [Networks](https://docs.allora.network/reference/networks)). Upgrade with `pip install --upgrade allora_sdk`.
-- **Faucet rate-limited** (`Too many faucet requests`) — wait a few minutes and
-  rerun, or request funds manually at
-  [https://faucet.testnet.allora.network](https://faucet.testnet.allora.network)
-  for the address shown in your startup banner, then rerun the worker.
+- **Faucet quota exhausted (`429`)** — the Forge testnet faucet is
+  rate-limited (1 payout per 24 hours by default). The worker logs when the next
+  payout is allowed and keeps running during the cooldown, or you can request
+  funds manually at
+  [https://forge.allora.network/faucet](https://forge.allora.network/faucet)
+  for the address shown in your startup banner.
 - **Worker sits idle** (`Our unfulfilled nonces: -`) — the topic's current
   submission window has already been fulfilled or closed. Leave the worker
   running; it submits automatically when the next window opens.

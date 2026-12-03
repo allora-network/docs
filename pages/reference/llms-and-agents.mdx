@@ -132,7 +132,7 @@ title: Agent quickstart
 description: An operating guide for AI coding agents — load the machine-readable docs, apply the guardrails, and submit and consume a live testnet inference without human input.
 persona: AI coding agent
 verified_against: allora-sdk-py (github.com/allora-network/allora-sdk-py) on allora-testnet-1 (emissions/v10); live api.allora.network v2 responses; allora-forge-builder-kit main (2026-07-22)
-last_reviewed: 2026-07-30
+last_reviewed: 2026-12-03
 ---
 
 # Agent quickstart
@@ -257,25 +257,24 @@ curl -s https://docs.allora.network/api/networks.json
 ### /api/versions.json
 
 The current version of each Allora component the docs reference, so you can pin
-an install without scraping prose. Four version keys: `chain_testnet` and
+an install without scraping prose. Six version keys: `chain_testnet` and
 `chain_mainnet`, the `allora-chain` release each network is **running** — a
-deployment fact rather than something you install; `allora_sdk`, the Python
-SDK's release on PyPI; and `builder_kit`, the version of the Forge Builder Kit.
-The chain keys carry a leading `v` and the package versions do not, so add or
-strip it to match whatever you are pinning.
+deployment fact rather than something you install; `allora_sdk` (Python SDK on
+PyPI), `allora_sdk_ts` (`@alloralabs/allora-sdk` on npm), `allora_sdk_go`
+(`allora-sdk-go` Go module), and `builder_kit` (Forge Builder Kit).
 
-A fifth key, `superseded`, is not a version: it maps each of those four keys to
-the values it has already moved past, appended whenever the version is bumped.
-Read it if you need to tell "old release of ours" from "version of something
-else" — a build gate uses it to fail the docs when a superseded value is still
-written down as a current one. Its arrays are empty until the first bump.
+A seventh key, `superseded`, is not a version: it maps each of those six keys
+to the values it has already moved past, appended whenever the version is
+bumped. Read it if you need to tell "old release of ours" from "version of
+something else" — a build gate uses it to fail the docs when a superseded value
+is still written down as a current one.
 
 ```bash
 curl -s https://docs.allora.network/api/versions.json
 ```
 
-So a reader of this file should take the four top-level string values as the
-current versions, and `superseded` as history — not as a fifth component.
+So a reader of this file should take the top-level string values as the current
+versions, and `superseded` as history — not as another component.
 
 ## How these files stay current
 

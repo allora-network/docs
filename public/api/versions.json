@@ -1,7 +1,9 @@
 {
   "chain_testnet": "v0.17.0",
   "chain_mainnet": "v0.17.0",
-  "allora_sdk": "1.3.0",
+  "allora_sdk": "1.6.0",
+  "allora_sdk_ts": "0.2.0",
+  "allora_sdk_go": "v1.5.0",
   "builder_kit": "3.0.0",
   "superseded": {
     "chain_testnet": [],
@@ -9,7 +11,14 @@
       "v0.16.0"
     ],
     "allora_sdk": [
-      "1.0.6"
+      "1.0.6",
+      "1.3.0"
+    ],
+    "allora_sdk_ts": [
+      "0.1.1"
+    ],
+    "allora_sdk_go": [
+      "v1.3.0"
     ],
     "builder_kit": []
   }

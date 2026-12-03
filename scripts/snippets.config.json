@@ -120,7 +120,7 @@
     "sdk_go_topics.go": {
       "timeoutSeconds": 180,
       "requires": ["apiKey"],
-      "expect": "Active topics: "
+      "expect": "Catalog topics: [0-9]"
     },
     "sdk_py_worker.py": {
       "mode": "long-running",
@@ -131,7 +131,7 @@
     },
     "sdk_ts_price.ts": {
       "requires": ["apiKey"],
-      "expect": "Signature: 0x"
+      "expect": "BTC price prediction \\(8h\\): [0-9]"
     },
     "worker_minimal.py": {
       "mode": "long-running",
