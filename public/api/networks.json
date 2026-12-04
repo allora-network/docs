@@ -1,5 +1,5 @@
 {
-  "updated": "2026-09-02",
+  "updated": "2026-12-04",
   "docs": "https://docs.allora.network/reference/networks",
   "field_notes": {
     "chain_id": "Cosmos SDK chain ID to pass to allorad and wallet software.",
@@ -23,12 +23,12 @@
       "grpc": "https://allora-grpc.testnet.allora.network/",
       "lcd": "https://allora-api.testnet.allora.network/",
       "explorer": "https://explorer.testnet.allora.network/allora-testnet-1",
-      "faucet": "https://faucet.testnet.allora.network/",
+      "faucet": "https://forge.allora.network/faucet",
       "sandbox_topic_ids": [
         69,
         77
       ],
-      "abci_version": "HEAD-9d13dd266262124f648e31da127df2638b91aa8b"
+      "abci_version": "HEAD-bbfcc977e1c6c619e4fc0901ff9c341e12596d96"
     },
     "mainnet": {
       "name": "Mainnet",
