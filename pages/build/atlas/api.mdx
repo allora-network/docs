@@ -293,7 +293,7 @@ event: connected
 data: {"dataset_id":3,"message":"Connected to real-time stream"}
 
 event: data
-data: {"close":64780.30788599765,"high":64783.650443566934,"low":64760.977618071105,"open":64760.980970991615,"timestamp":"2026-07-30T20:20:00Z","trades_done":320,"volume":3.64579031,"volume_notional":236175.41876958683}
+data: {"close":64780.30788599765,"high":64783.650443566934,"low":64760.977618071105,"open":64760.980970991615,"timestamp":"2026-07-30T20:20:00Z","trades_done":320,"volume":3.64579031,"volume_notional":236175.41876958683,"op":"insert"}
 
 event: heartbeat
 data: {"timestamp":"2026-07-30T22:06:43Z"}
@@ -303,10 +303,35 @@ The stream sends, in order:
 
 1. One `connected` event confirming the subscription
 2. The most recent 100 rows replayed as `data` events (oldest first), so a fresh consumer starts with context
-3. A `data` event for each new row as it is ingested
+3. A `data` event for each new row as it is ingested, and for each existing row that is overwritten
 4. A `heartbeat` event every 30 seconds to keep the connection alive
 
 Use any SSE client (`EventSource` in the browser, `curl -N` in scripts) and reconnect on disconnect.
+
+### Handling overwrites and `resync`
+
+Every `data` event carries an `op` field:
+
+- `"op":"insert"`: a row that is new to this connection.
+- `"op":"update"`: a row sent again because it was overwritten at that timestamp. It can be older than rows you already have.
+
+Delivery is at-least-once. Store rows keyed by `timestamp` and let a later event for the same timestamp replace the earlier one. Don't assume timestamps only increase or that each row arrives once.
+
+When the server can't say which rows changed, it sends a `resync` event instead:
+
+```
+event: resync
+data: {"dataset_id":3,"from":"2026-07-30T20:00:00Z","to":"2026-07-30T22:06:00Z"}
+```
+
+Re-read `[from, to]` with [`/api/rows/`](#step-3-query-rows) or [bulk download](#bulk-download). A `from` of `0001-01-01T00:00:00Z` means the server lost track for a while: re-read everything you rely on up to `to`.
+
+Two cases the stream does not cover, so read them over REST:
+
+- **Reconnects.** Redelivery is per connection, and the stream has no resume: a new connection starts with the newest 100 rows. A row overwritten while you were disconnected is not sent. After reconnecting, once the initial rows have arrived, re-read the whole range you hold, plus any gap between your last row and the initial rows. Server deploys close open streams, so plan for this.
+- **Backfills.** A row inserted for the first time at a timestamp older than the newest row the connection has sent is not streamed.
+
+A dataset column named `op` is shadowed in the stream; read it over REST.
 
 ## Tags and access
 
